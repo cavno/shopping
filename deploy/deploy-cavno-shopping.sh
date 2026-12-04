@@ -85,8 +85,8 @@ sleep 3
 for url in \
   "https://cavno.org/projects/" \
   "https://cavno.org/projects/shopping/" \
-  "https://cavno.org/projects/shopping/ingest" \
-  "https://cavno.org/projects/shopping/settings" \
+  "https://cavno.org/projects/shopping/ingest/" \
+  "https://cavno.org/projects/shopping/settings/" \
   "https://cavno.org/projects/shopping/api/v1/health" \
   "https://cavno.org/projects/shopping/api/v1/sessions"
 do
@@ -97,6 +97,13 @@ do
     exit 1
   fi
 done
+# Verify non-trailing-slash URL redirects cleanly (max 3 redirects, no loop!)
+redir_code="$(curl -sS -L --max-redirs 3 -o /dev/null -w '%{http_code}' --max-time 10 "https://cavno.org/projects/shopping")"
+echo "    HTTP ${redir_code}  https://cavno.org/projects/shopping (redirect check)"
+if [ "${redir_code}" != "200" ]; then
+  echo "[ERROR] 重定向验证失败：https://cavno.org/projects/shopping 返回 HTTP ${redir_code}" >&2
+  exit 1
+fi
 
 echo ""
 echo "✅ 清滤选品 PurePick 已完整部署至 https://cavno.org/projects/shopping/"

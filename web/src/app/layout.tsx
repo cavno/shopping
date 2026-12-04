@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Noto_Sans_SC, Noto_Serif_SC } from "next/font/google";
 import "./globals.css";
+import { CavnoShellLoader } from "@/components/CavnoShellLoader";
 import { TopNav } from "@/components/TopNav";
 
 const notoSans = Noto_Sans_SC({
@@ -42,11 +43,8 @@ export default function RootLayout({
       lang="zh-CN"
       className={`${notoSans.variable} ${notoSerif.variable} ${jetbrainsMono.variable}`}
     >
-      <head>
-        {/* Seamless cavno.org Shadow DOM unified header (68px) when deployed under /projects/shopping/ */}
-        {embedCavnoShell && <script src="/projects-shell.js" defer />}
-      </head>
       <body>
+        <CavnoShellLoader enabled={embedCavnoShell} />
         <TopNav />
         {children}
       </body>

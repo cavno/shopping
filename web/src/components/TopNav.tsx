@@ -47,7 +47,8 @@ export function TopNav() {
         <nav className="nav-links" aria-label="主导航">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = pathname === item.href;
+            const normalizedPath = (pathname || "/").replace(/\/+$/, "") || "/";
+            const active = normalizedPath === item.href;
             return (
               <Link
                 key={item.href}
