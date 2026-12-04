@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import re
 from typing import Any
 from sqlalchemy.orm import Session
 
 from app.engine.llm_client import chat_json
+
+
+def _ago(days: int, hours: int = 0) -> datetime:
+    return datetime.now(timezone.utc) - timedelta(days=days, hours=hours)
 
 
 CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
@@ -13,7 +18,7 @@ CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
         "keywords": ["显示器", "4k", "护眼屏", "修图屏", "电竞屏", "miniled", "oled", "ips"],
         "default_budget": (2000.0, 4800.0),
         "must_have_specs": [
-            "面板工艺与真实对比度（IPS Black / 友达/LG 原厂背光模组，避开盲盒混用面板）",
+            "面板工艺与真实对比度（IPS Black / 友达或 LG 原厂背光模组，避开盲盒混用面板）",
             "出厂校色 ΔE < 2 与真实 sRGB/DCI-P3 色域缩限模式",
             "DC 调光无频闪 + 硬件级低蓝光（而非软件发黄护眼）",
             "全功能 Type-C 反向供电（65W-90W）与人体工学升降支架",
@@ -36,7 +41,7 @@ CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
                 "tier": "tier1_engineering",
                 "oem_risk_score": 10,
                 "key_series": [
-                    {"series_name": "UltraSharp U 系列", "positioning": "办公/设计旗舰标杆", "pros": "做工与接口扩展性极强，3年先行上门换新售后省心", "cons": "新品溢价较高，建议等活动/拼多多百亿补贴核验后或京东自营大促", "recommended": True},
+                    {"series_name": "UltraSharp U 系列", "positioning": "办公/设计旗舰标杆", "pros": "做工与接口扩展性极强，3年先行上门换新售后省心", "cons": "新品溢价较高，建议等活动或京东自营大促", "recommended": True},
                     {"series_name": "P 系列", "positioning": "商用中端办公", "pros": "稳定耐用、接口全", "cons": "色域与对比度不如 U 系列", "recommended": True},
                 ],
                 "marketing_noise_notes": "很少做铺天盖地的网红带货，B站和知乎评测多为老用户长期复盘；注意分辨 U 系列与廉价 S/SE 系列。",
@@ -170,7 +175,7 @@ CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
                     {"series_name": "CRM3145 / 猫头鹰系列", "positioning": "国产家用进阶硬核主力", "pros": "58mm 商用口径+PID+独立蒸汽加热，性价比和改装生态成熟", "cons": "外观偏工业直男风，部分批次出厂细节装配略粗糙", "recommended": True},
                     {"series_name": "CRM3007L / 3005 系列", "positioning": "千元级入门实用款", "pros": "58mm 门槛低，配件好买", "cons": "连续出杯温控不及双加热旗舰", "recommended": True},
                 ],
-                "marketing_noise_notes": "咖啡玩家社区讨论扎实，但近年网红款（如猫头鹰）也有较多小红书达人推广，建议重点看咖啡老手长测追评。",
+                "marketing_noise_notes": "咖啡玩家社区讨论扎实，但近年网红款也有较多小红书达人推广，建议重点看咖啡老手长测追评。",
                 "aftersales_summary": "国内自研制造，配件价格合理，维修响应快。",
             },
             {
@@ -178,20 +183,10 @@ CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
                 "tier": "tier1_engineering",
                 "oem_risk_score": 14,
                 "key_series": [
-                    {"series_name": "BES870 / 876 经典研磨一体", "positioning": "省心高质感家用标杆", "pros": "工业设计、机身质感、预热速度与操作友好度极佳", "cons": "54mm 冲煮头配件不如 58mm 通用，内置磨豆机深度浅烘吃力，国行溢价高", "recommended": True},
+                    {"series_name": "BES870 / 876 经典研磨一体", "positioning": "省心高质感家用标杆", "pros": "工业设计、机身质感、预热速度与操作友好度极佳", "cons": "54mm 冲煮头配件不如 58mm 通用，内置磨豆机磨浅烘豆吃力，国行溢价高", "recommended": True},
                 ],
                 "marketing_noise_notes": "颜值和品牌光环带来大量晒图好评，跨平台水货/海淘与国行差价极大，务必核对电压与保修。",
                 "aftersales_summary": "国行售后规范但过保维修配件较贵。",
-            },
-            {
-                "brand_name": "百胜图 Barsetto",
-                "tier": "tier2_value",
-                "oem_risk_score": 34,
-                "key_series": [
-                    {"series_name": "BAE02S / 二代研磨一体", "positioning": "中端集成便利款", "pros": "外观讨喜、双加热+研磨一体省桌面空间", "cons": "重营销投放，品控口碑两极分化，部分老用户吐槽漏水与返修", "recommended": True},
-                ],
-                "marketing_noise_notes": "在小红书、B站与抖音咖啡博主中投放密度非常高，注意剔除无缺点开箱软广。",
-                "aftersales_summary": "官旗保修 1-2 年，建议选延保或自营渠道。",
             },
             {
                 "brand_name": "某奶油风网红贴牌机（警惕类）",
@@ -245,16 +240,106 @@ CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
                 "marketing_noise_notes": "线下和线上专供型号多，注意避免高溢价线下专供款。",
                 "aftersales_summary": "整机 10 年免费包修，长期持有省心。",
             },
+            {
+                "brand_name": "某电商减配特供款（警惕类）",
+                "tier": "oem_influencer",
+                "oem_risk_score": 76,
+                "key_series": [
+                    {"series_name": "AI语音/低价网红新风款", "positioning": "重概念轻外机用料", "pros": "直播间补贴价显低、卖点词多", "cons": "单排铜管+毛细管减配、高温制冷衰减快、外机高频共振异响", "recommended": False},
+                ],
+                "marketing_noise_notes": "常以“AI智控省电50%”作为主标题投放，回避外机排数和重量参数。",
+                "aftersales_summary": "安装外包乱收费投诉多。",
+            },
+        ],
+        "draft_skus": [
+            {
+                "brand": "华凌",
+                "series": "华凌神机系列",
+                "model_code": "N8HE1 Pro",
+                "title": "华凌 大1.5匹 新一级能效 变频冷暖挂机 KFR-35GW/N8HE1 Pro（双排铜管+电子膨胀阀）",
+                "key_specs": {"外机配置": "双排冷凝器铜管 + 电子膨胀阀 + 美芝压缩机", "能效": "新一级 APF 5.30", "静音": "低频 18dB", "质保": "美的售后 6 年整机包修"},
+                "reference_msrp": 2499.0,
+                "repeat_buyer_rate": 0.28,
+                "qa_recommend_rate": 0.90,
+                "recent_30d_claimed_sales": 5400,
+                "is_influencer_heavy": False,
+                "summary_verdict": "2000元档拆机用料最透明的硬核主力：双排铜管+电子膨胀阀+美芝压缩机全齐，共享美的售后网点，长测夏季高温与卧室低频静音均很稳。",
+                "pros": ["外机用料扎实不缩水，高温天气制冷不衰减", "卧室夜间低频静音实测 19dB 表现优秀", "国补+券后到手跌破 2000 元性价比极高"],
+                "cons": ["机身外观偏素无花哨语音功能", "默认不带实体遥控器需确认赠品或手机控制"],
+                "pitfalls": ["下单前确认型号为 N8HE1 Pro 而非减配单排管衍生尾号；安装时盯着师傅抽真空满 15 分钟"],
+                "offers": [
+                    ("jd", "华凌京东自营旗舰店", "self_operated", "https://item.jd.com/100055912831.html", "大1.5匹 双排铜管", 2499, 100, 380, 0, 72, 1959),
+                    ("tmall", "华凌官方旗舰店", "flagship", "https://detail.tmall.com/item.htm?id=712839102", "大1.5匹 双排铜管", 2599, 150, 380, 0, 72, 1999),
+                    ("pdd", "美系大家电授权店", "authorized", "https://mobile.yangkeduo.com/goods.html?goods_id=8819273", "大1.5匹 双排铜管", 2399, 80, 360, 0, 72, 1949),
+                ],
+                "reviews": [
+                    ("jd", "followup_review", "回头客 · 老用户", True, True, 180, 5.0, "家里次卧前年装过一台，今年主卧复购 N8HE1 Pro。用满半年经历整个夏天 40℃ 高温，制冷非常快，晚上开睡眠档实测 19dB 几乎听不到声音，一晚耗电约 2.1 度电。美的售后上门安装规范抽真空 15 分钟。唯一不足是外观确实普通。", True, _ago(5)),
+                    ("jd", "qa_answer", "已购用户", False, True, 120, 5.0, "问大家实话：外机沉甸甸双排铜管，2000 块预算闭眼选这台，别多花 1000 买华而不实的语音款。", False, _ago(12)),
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "顺丰很快包装严实还没安装先好评！", False, _ago(3)),
+                ],
+            },
+            {
+                "brand": "格力 Gree",
+                "series": "云佳主力系列",
+                "model_code": "KFR-35GW/NhGc1B",
+                "title": "格力 云佳 大1.5匹 新一级能效 变频冷暖挂机（10年免费包修）",
+                "key_specs": {"外机配置": "凌达压缩机 + 电子膨胀阀", "能效": "新一级 APF 5.27", "质保": "整机 10 年免费包修"},
+                "reference_msrp": 2999.0,
+                "repeat_buyer_rate": 0.26,
+                "qa_recommend_rate": 0.85,
+                "recent_30d_claimed_sales": 4100,
+                "is_influencer_heavy": False,
+                "summary_verdict": "更看重 10 年官方免费包修与长周期省心维护的稳妥备选；价格比华凌贵约 500 元，综合性价比略逊但耐用口碑稳健。",
+                "pros": ["10 年整机免费包修政策行业领先", "内外机壳体工艺扎实、异响反馈少"],
+                "cons": ["同价位配置性价比弱于华凌 N8HE1 Pro", "不带上下左右全向扫风的高阶风道"],
+                "pitfalls": ["注意区分新一级云佳与低价三级能效版本，勿买错后缀"],
+                "offers": [
+                    ("jd", "格力京东自营旗舰店", "self_operated", "https://item.jd.com/100019283741.html", "大1.5匹 新一级", 2999, 100, 420, 0, 120, 2429),
+                    ("tmall", "格力官方旗舰店", "flagship", "https://detail.tmall.com/item.htm?id=681927361", "大1.5匹 新一级", 3099, 150, 420, 0, 120, 2469),
+                ],
+                "reviews": [
+                    ("jd", "followup_review", "格力老用户", True, True, 210, 4.5, "父母家一直用格力，新房复购云佳用了七个月。制冷稳定没有高频电流声，十年包修买着放心。缺点是比美的系贵了五百多，且安装支架与高空费需额外付。", True, _ago(9)),
+                    ("jd", "qa_answer", "已购用户", False, True, 90, 4.5, "问大家实答：预算 2500 左右求 10 年稳妥选云佳没毛病，追求极致堆料省钱选华凌。", False, _ago(16)),
+                ],
+            },
+            {
+                "brand": "极风智控（低价减配特供款）",
+                "series": "AI省电网红款",
+                "model_code": "JF-35AI",
+                "title": "极风智控 JF-35AI 大1.5匹 AI语音超省电 新一级变频挂机空调",
+                "key_specs": {"外机配置": "单排冷凝管 + 毛细管节流（减配）", "卖点": "宣称 AI 省电 50%", "质保": "外包联保"},
+                "reference_msrp": 2399.0,
+                "repeat_buyer_rate": 0.04,
+                "qa_recommend_rate": 0.28,
+                "recent_30d_claimed_sales": 11200,
+                "is_influencer_heavy": True,
+                "summary_verdict": "典型直播间“概念溢价+外机减配”陷阱：外机减配单排铜管与毛细管，清洗掉 60% 刷评/直播间话术后，夏季 90 天追评高频反馈外机共振异响与制冷慢。",
+                "pros": ["直播间大额券后标价显得便宜"],
+                "cons": ["单排铜管高温天气制冷效率明显下滑", "外机压缩机低频共振传进卧室影响睡眠", "第三方外包安装乱收高空和铜管费"],
+                "pitfalls": ["评论区充斥直播间导流与返现好评，切勿仅看月销破万下单"],
+                "offers": [
+                    ("tmall", "极风智控旗舰店", "flagship", "https://detail.tmall.com/item.htm?id=991827111", "大1.5匹 AI语音版", 2899, 600, 100, 0, 12, 1699),
+                    ("pdd", "极风百亿补贴专营店", "third_party", "https://mobile.yangkeduo.com/goods.html?goods_id=991827", "大1.5匹 AI语音版", 2299, 200, 0, 0, 12, 1699),
+                ],
+                "reviews": [
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "在主播直播间抢的，颜值绝绝子，家人们闭眼冲不踩雷！", True, _ago(8, 1)),
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "制冷很快外观大气，做工精细非常满意，性价比超高强烈推荐大家购买！", True, _ago(8, 2)),
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "制冷很快外观大气，做工精细非常满意，性价比超高强烈推荐大家入手！", True, _ago(8, 3)),
+                    ("pdd", "initial_review", "匿名", False, True, 1, 5.0, "五星好评返现30元凑够十五字，物流很快包装好，还没装先好评！", False, _ago(9)),
+                    ("tmall", "followup_review", "真实买家", False, True, 95, 1.5, "被直播间种草买的，三个月真实追评彻底踩雷：外机轻飘飘只有21公斤拆开是单排铜管，夏天38℃开了两小时房间降不下来，外机异响共振实测 58dB 吵得睡不着，安装师傅乱收费客服敷衍推诿！", True, _ago(5)),
+                    ("tmall", "qa_answer", "已购用户", False, True, 60, 2.0, "问大家真心劝退：参数虚标省电全是噱头，不如买华凌格力。", False, _ago(11)),
+                ],
+            },
         ],
     },
     "washer_dryer": {
-        "label": "洗烘一体/洗烘套装",
+        "label": "洗烘套装/洗烘一体",
         "keywords": ["洗衣机", "烘干机", "洗烘", "热泵", "滚筒", "小天鹅", "海尔", "西门子"],
-        "default_budget": (3500.0, 8000.0),
+        "default_budget": (3500.0, 8500.0),
         "must_have_specs": [
             "烘干路线：预算与空间允许优先【独立热泵烘干套装】，明显优于普通冷凝洗烘一体",
             "洗净比 ≥ 1.08 + BLDC/DD 直驱变频电机 + 绒毛多层过滤（尤其养宠家庭）",
-            "热泵烘干机需支持正反转防缠绕 + 线屑自清洁/易清理冷凝器",
+            "热泵烘干机需支持 1:1 正反转防缠绕 + 线屑易清理/冷凝器自清洁",
         ],
         "dealbreakers": [
             "无独立绒毛收集器的廉价冷凝洗烘一体机（半年后风道糊满毛絮、烘干发臭耗时3小时）",
@@ -262,29 +347,114 @@ CATEGORY_CATALOG: dict[str, dict[str, Any]] = {
         ],
         "marketing_traps": [
             "把“蒸汽除菌/蓝氧/超微净泡”等营销名词包装成高溢价，实际核心在于电机、洗净比和热泵正反转",
-            "同系列电商专供版把金属内筒提升筋或双层玻璃门降配",
+            "同系列电商专供版把金属内筒提升筋或双擎电机降配成单擎",
         ],
         "evaluation_focus": ["烘干均匀度与除毛表现", "脱水静音与防震", "使用一年后冷凝器/风道维护体验", "渠道以旧换新+国补底价"],
         "brands": [
+            {
+                "brand_name": "海尔 Haier",
+                "tier": "tier1_engineering",
+                "oem_risk_score": 14,
+                "key_series": [
+                    {"series_name": "云溪 / 精华洗 + 双擎热泵套装", "positioning": "双擎防缠绕热泵标杆", "pros": "独立电机+独立风机双擎热泵，1:1全时正反转不缠床单，四层线屑过滤除猫毛极强", "cons": "套系价格高于入门单擎款", "recommended": True},
+                ],
+                "marketing_noise_notes": "注意区分“单擎热泵”与真正的“双擎热泵”，两者价差与防缠绕效果差距大。",
+                "aftersales_summary": "海尔自营售后网络口碑稳居行业头部。",
+            },
             {
                 "brand_name": "小天鹅 LittleSwan",
                 "tier": "tier1_engineering",
                 "oem_risk_score": 15,
                 "key_series": [
-                    {"series_name": "小乌梅 / 本色洗烘套装", "positioning": "国产主力全能线", "pros": "水魔方冷水洗与热泵正反转体验成熟，超薄全嵌适配度高", "cons": "型号细分极多（2.0/高奢版/纯平版），比价易看花眼", "recommended": True},
+                    {"series_name": "小乌梅 / 本色洗烘套装", "positioning": "国产主力超薄全嵌线", "pros": "水魔方冷水洗与热泵正反转体验成熟，超薄机身适配度高", "cons": "型号细分极多（2.0/高奢版/纯平版），比价易看花眼", "recommended": True},
                 ],
                 "marketing_noise_notes": "短视频与小红书家居装修博主推广极多，建议按精准型号对比线屑过滤结构与实付价。",
                 "aftersales_summary": "美的系全国联保网点，安装与维修响应稳定。",
             },
             {
-                "brand_name": "海尔 Haier / 卡萨帝",
-                "tier": "tier1_engineering",
-                "oem_risk_score": 14,
+                "brand_name": "某低价网红冷凝洗烘一体（警惕类）",
+                "tier": "oem_influencer",
+                "oem_risk_score": 78,
                 "key_series": [
-                    {"series_name": "云溪 / 精华洗 + 双擎热泵套装", "positioning": "双擎防缠绕热泵标杆", "pros": "独立电机+独立风机双擎热泵，1:1全时正反转不缠床单", "cons": "套系价格高于小天鹅入门套装", "recommended": True},
+                    {"series_name": "超薄颜值冷凝洗烘一体", "positioning": "营销颜值+低价入门", "pros": "价格门槛低且只占一台机位", "cons": "无绒毛过滤网半年堵风道发臭、烘干高温缩水严重", "recommended": False},
                 ],
-                "marketing_noise_notes": "注意区分“单擎热泵”与真正的“双擎热泵”，两者价差与防缠绕效果差距大。",
-                "aftersales_summary": "海尔自营售后网络口碑稳居行业头部。",
+                "marketing_noise_notes": "小红书装修笔记常推“千元洗烘一体平替”，回避毛絮堵塞与烘干耗时 3 小时以上痛点。",
+                "aftersales_summary": "上门拆洗风道收费高昂且不在免费保修内。",
+            },
+        ],
+        "draft_skus": [
+            {
+                "brand": "海尔 Haier",
+                "series": "云溪双擎热泵套装",
+                "model_code": "EG100MATESL6+HGY100F",
+                "title": "海尔 云溪 10kg 精华洗 + 双擎热泵烘干机 1:1全时正反转洗烘套装（四层除毛）",
+                "key_specs": {"烘干技术": "双擎热泵 1:1 全时正反转", "除毛过滤": "四层线屑过滤网", "电机": "FPA 直驱变频电机", "洗净比": "1.10"},
+                "reference_msrp": 7999.0,
+                "repeat_buyer_rate": 0.27,
+                "qa_recommend_rate": 0.91,
+                "recent_30d_claimed_sales": 3800,
+                "is_influencer_heavy": False,
+                "summary_verdict": "养宠家庭与床单防缠绕首选：真正双擎独立风机+1:1全时正反转，四层过滤网除猫毛极彻底，海尔自营售后省心。",
+                "pros": ["双擎全时正反转烘四件套绝不卷成麻花，烘得透且蓬松", "四层滤网每次烘完能吸出整层猫毛，极省心", "FPA 直驱脱水安静稳固不移位"],
+                "cons": ["套系总价略高于小天鹅入门套装", "需预留叠放或并排的阳台空间"],
+                "pitfalls": ["购买时核对烘干机确认为双擎型号，勿被导购替换成单擎减配套装"],
+                "offers": [
+                    ("jd", "海尔京东自营旗舰店", "self_operated", "https://item.jd.com/100089123456.html", "云溪双擎洗烘套装", 7999, 300, 1200, 0, 36, 6399),
+                    ("tmall", "海尔官方旗舰店", "flagship", "https://detail.tmall.com/item.htm?id=781927361", "云溪双擎洗烘套装", 8199, 400, 1200, 0, 36, 6499),
+                ],
+                "reviews": [
+                    ("jd", "followup_review", "养宠老用户复购", True, True, 180, 5.0, "用了半年追评：家里两只猫，每次烘完打开四层滤网直接撕下一层厚猫毛，衣服彻底告别粘毛。双擎正反转烘 2 米被套从来没裹成一团，直驱脱水实测 52dB 很稳。唯一不足是叠放后顶部操作面板偏高。", True, _ago(4)),
+                    ("jd", "qa_answer", "已购用户", False, True, 100, 5.0, "问大家实话：只要阳台放得下，独立双擎热泵套装比任何洗烘一体机强十倍，国补后六千多非常值。", False, _ago(14)),
+                ],
+            },
+            {
+                "brand": "小天鹅 LittleSwan",
+                "series": "小乌梅 2.0 套装",
+                "model_code": "TG100RVIC+TH100VH87",
+                "title": "小天鹅 小乌梅 2.0 超薄全嵌 10kg 蓝氧护色 + 热泵洗烘套装",
+                "key_specs": {"机身": "超薄全嵌", "洗净比": "1.10 水魔方冷水洗", "烘干": "变频热泵正反转", "保修": "3年官方联保"},
+                "reference_msrp": 7299.0,
+                "repeat_buyer_rate": 0.23,
+                "qa_recommend_rate": 0.84,
+                "recent_30d_claimed_sales": 4600,
+                "is_influencer_heavy": True,
+                "summary_verdict": "超薄嵌入颜值与冷水护色体验出色，适合严格要求 600mm 柜体平嵌的家庭；除毛与大件正反转略逊海尔双擎。",
+                "pros": ["超薄机身嵌入定制阳台柜严丝合缝", "冷水洗护色防串色表现稳健"],
+                "cons": ["小红书装修投放多，需滤掉颜值好评", "烘厚四件套偶有轻微打结需抖开"],
+                "pitfalls": ["同系列子型号极多，下单务必比对完整型号码与国补实付价"],
+                "offers": [
+                    ("jd", "小天鹅京东自营旗舰店", "self_operated", "https://item.jd.com/100091827364.html", "小乌梅2.0套装", 7299, 250, 1100, 0, 36, 5849),
+                    ("tmall", "小天鹅官方旗舰店", "flagship", "https://detail.tmall.com/item.htm?id=791827361", "小乌梅2.0套装", 7399, 300, 1100, 0, 36, 5899),
+                ],
+                "reviews": [
+                    ("jd", "followup_review", "真实买家", False, True, 120, 4.5, "用了四个月追评：嵌进 60cm 柜子严丝合缝确实好看，冷水洗白T恤不发黄。不过烘大床单偶尔会裹在一起，需要中途抖一下。", True, _ago(8)),
+                    ("xiaohongshu", "community_post", "装修博主", False, False, 0, 5.0, "#家居好物 小乌梅阳台颜值天花板！六边形战士没有短板，戳下方链接活动价只要5999家人们闭眼冲！", True, _ago(5)),
+                ],
+            },
+            {
+                "brand": "优净生活（网红冷凝一体机）",
+                "series": "奶油风超薄洗烘一体",
+                "model_code": "YJ-10C",
+                "title": "优净生活 YJ-10C 10kg 奶油风超薄冷凝洗烘一体机 蒸汽除菌除螨",
+                "key_specs": {"烘干技术": "普通冷凝烘干（无独立绒毛滤网）", "宣称卖点": "纳米蒸汽除菌", "保修": "1年店保"},
+                "reference_msrp": 3699.0,
+                "repeat_buyer_rate": 0.03,
+                "qa_recommend_rate": 0.24,
+                "recent_30d_claimed_sales": 9800,
+                "is_influencer_heavy": True,
+                "summary_verdict": "典型“颜值一体机”避雷款：无独立绒毛过滤网的冷凝结构，养宠家庭半年风道必糊毛发臭，烘干 3 小时仍潮湿且衣服缩水。",
+                "pros": ["占地小、奶油白外观适合租房过渡"],
+                "cons": ["无绒毛滤网，猫毛全堵在风道里三个月后烘干发臭", "冷凝高温烘干导致纯棉衣服缩水发硬", "售后拆洗风道收费 260 元/次"],
+                "pitfalls": ["评论区充斥直播间导流与返现好评，切忌把冷凝一体机当独立热泵买"],
+                "offers": [
+                    ("tmall", "优净生活旗舰店", "flagship", "https://detail.tmall.com/item.htm?id=98271655", "奶油白洗烘一体", 4299, 700, 0, 0, 12, 2699),
+                ],
+                "reviews": [
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "在主播直播间抢的，颜值绝绝子，家人们闭眼冲不踩雷！", True, _ago(7, 1)),
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "颜值超高做工精细，摆在阳台高端大气上档次，性价比超高强烈推荐大家购买！", True, _ago(7, 2)),
+                    ("tmall", "initial_review", "匿名", False, True, 1, 5.0, "颜值超高做工精细，摆在阳台高端大气上档次，性价比超高强烈推荐大家入手！", True, _ago(7, 3)),
+                    ("tmall", "followup_review", "养猫踩坑用户", False, True, 110, 1.5, "用了三个半月血泪追评：千万别买无绒毛过滤网的冷凝一体机！猫毛全粘在风道里现在一烘干就发臭，烘三小时还是潮的，客服推诿说清理风道自费 260 拒保！", True, _ago(4)),
+                ],
             },
         ],
     },
@@ -307,23 +477,17 @@ def detect_category(user_query: str, category_hint: str | None = None) -> str:
 
 def parse_budget_from_query(user_query: str) -> tuple[float | None, float | None]:
     q = user_query.replace("，", ",").replace("～", "-").replace("~", "-").replace("到", "-")
-    # Range like 3500-4500 or 3.5k-4.5k
     m_range = re.search(r"(\d+(?:\.\d+)?)\s*(k|K|千)?\s*[-—]\s*(\d+(?:\.\d+)?)\s*(k|K|千)?", q)
     if m_range:
         v1 = float(m_range.group(1)) * (1000 if m_range.group(2) else 1)
         v2 = float(m_range.group(3)) * (1000 if m_range.group(4) else 1)
-        if v1 < 50 and v2 < 50:  # probably size like 27-32 inch, ignore
-            pass
-        else:
+        if not (v1 < 50 and v2 < 50):
             return min(v1, v2), max(v1, v2)
 
-    # Upper bound like 4000以内 / 预算5000 / 5k左右
-    m_single = re.search(r"(?:预算|价位|不超过|以内|左右|大概)?\s*(\d+(?:\.\d+)?)\s*(k|K|千|元|块)?\s*(以内|以下|左右|上下|预算)?", q)
     for m in re.finditer(r"(\d+(?:\.\d+)?)\s*(k|K|千|元|块)?", q):
         num = float(m.group(1))
         unit = m.group(2) or ""
         val = num * 1000 if unit in ("k", "K", "千") else num
-        # Ignore screen sizes / resolutions like 27, 4, 32, 2026
         if val < 300 or val in (1080, 1440, 2160, 2024, 2025, 2026):
             continue
         span_after = q[m.end() : m.end() + 4]
@@ -354,6 +518,20 @@ def extract_usage_scenarios(user_query: str) -> list[str]:
     return found or ["高客单价理性选购，优先真实长周期口碑与稳定售后"]
 
 
+def _get_builtin_draft_skus(cat_key: str) -> list[dict[str, Any]]:
+    meta = CATEGORY_CATALOG.get(cat_key)
+    if meta and meta.get("draft_skus"):
+        return meta["draft_skus"]
+    # Reuse rich benchmark SKUs for monitor / robot_vacuum / coffee_machine so newly created queries in these categories also get instant candidate drafts!
+    if cat_key in ("monitor", "robot_vacuum", "coffee_machine"):
+        from app.seed.demo_data import _seed_session_payloads
+
+        for sess in _seed_session_payloads():
+            if sess["category"] == cat_key:
+                return sess["skus"]
+    return []
+
+
 async def plan_shopping_session(
     user_query: str,
     budget_min: float | None = None,
@@ -364,8 +542,8 @@ async def plan_shopping_session(
 ) -> dict[str, Any]:
     """
     Decomposes a natural-language buying request into structured specs, anti-hype traps,
-    and brand/series landscape. Uses OpenAI-compatible LLM when configured, with rich
-    local 3C/appliance domain intelligence fallback when offline.
+    brand/series landscape, AND initial candidate SKUs (auto-drafted via LLM or 3C knowledge base)
+    so users immediately get an actionable 首选/备选/避雷 report and can refine with real captures.
     """
     cat_key = detect_category(user_query, category_hint)
     parsed_min, parsed_max = parse_budget_from_query(user_query)
@@ -376,8 +554,8 @@ async def plan_shopping_session(
     if cat_meta:
         if b_min is None and b_max is None:
             b_min, b_max = cat_meta["default_budget"]
-        result = {
-            "title": user_query[:42].strip() if len(user_query) <= 42 else f"{cat_meta['label']}理性选品：{user_query[:26]}...",
+        result: dict[str, Any] = {
+            "title": user_query[:42].strip() if len(user_query) <= 42 else f"{cat_meta['label']}选品：{user_query[:26]}...",
             "category": cat_key,
             "category_label": cat_meta["label"],
             "budget_min": b_min,
@@ -391,12 +569,13 @@ async def plan_shopping_session(
                 "llm_powered": False,
             },
             "brands": cat_meta["brands"],
+            "draft_skus": _get_builtin_draft_skus(cat_key),
         }
     else:
         result = {
             "title": user_query[:40].strip(),
             "category": "general_3c",
-            "category_label": "3C数码与大家电",
+            "category_label": "高客单价理性选品",
             "budget_min": b_min,
             "budget_max": b_max,
             "parsed_requirements": {
@@ -415,7 +594,7 @@ async def plan_shopping_session(
                     "用可刷的近 30 天销量替代真实复购率与长周期满意度",
                 ],
                 "evaluation_focus": ["长周期追评满意度", "口碑含真率", "回头客与问大家实答", "跨平台真实到手价"],
-                "brands": [],
+                "llm_powered": False,
             },
             "brands": [
                 {
@@ -425,7 +604,7 @@ async def plan_shopping_session(
                     "key_series": [
                         {"series_name": "常规主力旗舰/次旗舰系列", "positioning": "经过至少1代迭代的成熟型号", "pros": "品控与售后体系可查证，配件供应稳定", "cons": "首发期存在溢价，建议结合历史低价跨平台比价", "recommended": True}
                     ],
-                    "marketing_noise_notes": "可通过 Chrome 扩展采集具体候选型号的淘/京/拼页面与追评，自动去噪并生成跨平台比价。",
+                    "marketing_noise_notes": "点击右上角「+ 补充商品/评价」或使用 Chrome 扩展采集候选型号的淘/京/拼页面与追评，自动去噪并生成跨平台比价。",
                     "aftersales_summary": "优先核验京东自营或品牌官旗联保条款。",
                 },
                 {
@@ -439,28 +618,38 @@ async def plan_shopping_session(
                     "aftersales_summary": "寄修门槛高，过保无备件风险大。",
                 },
             ],
+            "draft_skus": [],
         }
 
-    # Optional LLM enrichment when API key is configured
+    # Optional LLM enrichment (supports ANY product category with real candidate drafts!)
     if use_llm:
         system_prompt = (
-            "你是一名冷静、硬核、极度厌恶营销软广的中国高客单价 3C 数码与大家电选品分析专家。"
+            "你是一名冷静、硬核、极度厌恶营销软广的中国高客单价理性选品专家。"
             "请只返回严格 JSON，包含字段："
-            '{"title": str, "usage_scenarios": [str], "must_have_specs": [str], '
+            '{"title": str, "category_label": str, "usage_scenarios": [str], "must_have_specs": [str], '
             '"dealbreakers": [str], "marketing_traps": [str], "evaluation_focus": [str], '
             '"brands": [{"brand_name": str, "tier": "tier1_engineering|tier2_value|oem_influencer|caution", '
             '"oem_risk_score": int, "marketing_noise_notes": str, "aftersales_summary": str, '
-            '"key_series": [{"series_name": str, "positioning": str, "pros": str, "cons": str, "recommended": bool}]}]}'
+            '"key_series": [{"series_name": str, "positioning": str, "pros": str, "cons": str, "recommended": bool}]}], '
+            '"candidate_skus": [{"brand": str, "series": str, "model_code": str, "title": str, '
+            '"reference_msrp": number, "estimated_jd_price": number, "estimated_tmall_price": number, "estimated_pdd_price": number, '
+            '"warranty_months": int, "is_influencer_heavy": bool, "key_specs": {str: str}, '
+            '"summary_verdict": str, "pros": [str], "cons": [str], "pitfalls": [str]}]}'
         )
         user_prompt = (
             f"用户购物需求：{user_query}\n"
             f"预算范围：{b_min or '未指定'} - {b_max or '未指定'} 元。\n"
-            "请帮用户拆解真实选品硬指标、常见中国社媒/直播间营销坑，并梳理 3-4 个代表性品牌阵营与产品系列（包含实力派与需要警惕的网红/贴牌风险点）。"
+            "请帮用户：1) 拆解真实选品硬指标与常见中国社媒/直播间营销坑；"
+            "2) 梳理 3 个代表性品牌阵营；"
+            "3) 起草 3 个真实市场上最典型的候选具体型号（2个实力派主力/备选 + 1个常见高营销溢价/易踩雷款），"
+            "供用户后续用 Chrome 扩展或手工补充真实报价与追评校准。"
         )
         llm_data = await chat_json(system_prompt, user_prompt, db=db)
         if llm_data:
             if isinstance(llm_data.get("title"), str) and llm_data["title"].strip():
                 result["title"] = llm_data["title"].strip()[:80]
+            if isinstance(llm_data.get("category_label"), str) and llm_data["category_label"].strip():
+                result["category_label"] = llm_data["category_label"].strip()[:40]
             for field in ("usage_scenarios", "must_have_specs", "dealbreakers", "marketing_traps", "evaluation_focus"):
                 val = llm_data.get(field)
                 if isinstance(val, list) and val:
@@ -493,6 +682,45 @@ async def plan_shopping_session(
                     })
                 if sanitized:
                     result["brands"] = sanitized
+
+            if isinstance(llm_data.get("candidate_skus"), list) and llm_data["candidate_skus"]:
+                drafted: list[dict[str, Any]] = []
+                for c in llm_data["candidate_skus"][:4]:
+                    if not isinstance(c, dict) or not c.get("title"):
+                        continue
+                    msrp = float(c.get("reference_msrp") or c.get("estimated_jd_price") or 0)
+                    jd_p = float(c.get("estimated_jd_price") or msrp)
+                    tm_p = float(c.get("estimated_tmall_price") or msrp)
+                    pdd_p = float(c.get("estimated_pdd_price") or round(msrp * 0.94, 0))
+                    w_m = int(c.get("warranty_months") or 24)
+                    is_inf = bool(c.get("is_influencer_heavy", False))
+                    offers = []
+                    if jd_p > 0:
+                        offers.append(("jd", "京东自营（AI初筛参考价，待校准）", "self_operated", "", "", jd_p, 0, 0, 0, w_m, round(jd_p * 0.92, 0)))
+                    if tm_p > 0:
+                        offers.append(("tmall", "天猫官旗（AI初筛参考价，待校准）", "flagship", "", "", tm_p, 0, 0, 0, w_m, round(tm_p * 0.92, 0)))
+                    if pdd_p > 0:
+                        offers.append(("pdd", "拼多多补贴参考（待核验保修）", "third_party", "", "", pdd_p, 0, 0, 0, 12, round(pdd_p * 0.94, 0)))
+                    drafted.append({
+                        "brand": str(c.get("brand", "")),
+                        "series": str(c.get("series", "")),
+                        "model_code": str(c.get("model_code", "")),
+                        "title": str(c.get("title", "")),
+                        "key_specs": {str(k): str(v) for k, v in (c.get("key_specs") or {}).items()},
+                        "reference_msrp": msrp,
+                        "repeat_buyer_rate": 0.05 if is_inf else 0.22,
+                        "qa_recommend_rate": 0.35 if is_inf else 0.82,
+                        "recent_30d_claimed_sales": 8000 if is_inf else 1800,
+                        "is_influencer_heavy": is_inf,
+                        "summary_verdict": f"[AI 初筛草稿] {c.get('summary_verdict', '')}",
+                        "pros": [str(x) for x in (c.get("pros") or [])[:4]],
+                        "cons": [str(x) for x in (c.get("cons") or [])[:4]],
+                        "pitfalls": [str(x) for x in (c.get("pitfalls") or [])[:4]],
+                        "offers": offers,
+                        "reviews": [],
+                    })
+                if drafted:
+                    result["draft_skus"] = drafted
             result["parsed_requirements"]["llm_powered"] = True
 
     return result

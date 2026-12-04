@@ -34,9 +34,9 @@ SANDBOX_CATALOG: list[OfferCandidate] = [
     OfferCandidate("jd", "格米莱 Gemilai CRM3145 家用半自动意式咖啡机 58mm商用冲煮头 PID双加热", "格米莱京东自营旗舰店", "self_operated", 3299, 200, 260, 24, "https://item.jd.com/100084912345.html", "58mm PID双加热", "格米莱", "CRM3145", "sandbox_demo"),
     OfferCandidate("tmall", "格米莱 CRM3145 意式半自动咖啡机 58mm PID控温独立蒸汽", "格米莱官方旗舰店", "flagship", 3399, 300, 200, 24, "https://detail.tmall.com/item.htm?id=748291023", "58mm PID双加热", "格米莱", "CRM3145", "sandbox_demo"),
     OfferCandidate("pdd", "格米莱 CRM3145 咖啡机家用专业半自动意式浓缩 百亿补贴", "格米莱品牌授权专营店", "authorized", 3099, 120, 220, 12, "https://mobile.yangkeduo.com/goods.html?goods_id=6628191", "58mm PID双加热", "格米莱", "CRM3145", "sandbox_demo"),
-    OfferCandidate("jd", "华凌空调 新一级能效 大1.5匹 变频冷暖挂机 KFR-35GW/N8HE1 Pro 双排铜管", "华凌京东自营旗舰店", "self_operated", 2499, 100, 380, 72, "https://item.jd.com/100055912831.html", "大1.5匹 双排铜管", "美的", "N8HE1 Pro", "sandbox_demo"),
-    OfferCandidate("tmall", "华凌神机 N8HE1 Pro 1.5匹新一级能效变频挂机空调 政府补贴", "华凌官方旗舰店", "flagship", 2599, 150, 380, 72, "https://detail.tmall.com/item.htm?id=712839102", "大1.5匹 双排铜管", "美的", "N8HE1 Pro", "sandbox_demo"),
-    OfferCandidate("pdd", "华凌 N8HE1 Pro 大1.5匹变频空调 新一级能效 官方安装", "美系大家电百亿补贴店", "authorized", 2399, 80, 360, 72, "https://mobile.yangkeduo.com/goods.html?goods_id=8819273", "大1.5匹 双排铜管", "美的", "N8HE1 Pro", "sandbox_demo"),
+    OfferCandidate("jd", "华凌空调 新一级能效 大1.5匹 变频冷暖挂机 KFR-35GW/N8HE1 Pro 双排铜管", "华凌京东自营旗舰店", "self_operated", 2499, 100, 380, 72, "https://item.jd.com/100055912831.html", "大1.5匹 双排铜管", "华凌", "N8HE1 Pro", "sandbox_demo"),
+    OfferCandidate("tmall", "华凌神机 N8HE1 Pro 1.5匹新一级能效变频挂机空调 政府补贴", "华凌官方旗舰店", "flagship", 2599, 150, 380, 72, "https://detail.tmall.com/item.htm?id=712839102", "大1.5匹 双排铜管", "华凌", "N8HE1 Pro", "sandbox_demo"),
+    OfferCandidate("pdd", "华凌 N8HE1 Pro 大1.5匹变频空调 新一级能效 官方安装", "美系大家电百亿补贴店", "authorized", 2399, 80, 360, 72, "https://mobile.yangkeduo.com/goods.html?goods_id=8819273", "大1.5匹 双排铜管", "华凌", "N8HE1 Pro", "sandbox_demo"),
 ]
 
 

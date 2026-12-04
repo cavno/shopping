@@ -9,8 +9,13 @@ venv/
 dist/
 build/
 *.db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+backend/data/
 
 # Node / Next.js
 node_modules/

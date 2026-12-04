@@ -40,7 +40,7 @@ def test_end_to_end_sessions_ingest_noise_preview_and_report():
     sessions = client.get("/api/v1/sessions").json()
     assert len(sessions) == 3
 
-    # 2. Create a new 3C/appliance session (air conditioner)
+    # 2. Create a new 3C/appliance session (air conditioner) -> immediately auto-drafts 3 candidate SKUs!
     create_resp = client.post(
         "/api/v1/sessions",
         json={"user_query": "卧室买一台大1.5匹静音空调，预算 2200-3500，要双排铜管电子膨胀阀", "use_llm": False},
@@ -51,18 +51,19 @@ def test_end_to_end_sessions_ingest_noise_preview_and_report():
     assert created["budget_min"] == 2200.0
     assert created["budget_max"] == 3500.0
     assert len(created["brands"]) >= 2
+    assert len(created["skus"]) == 3
     sid = created["id"]
 
-    # 3. Simulate Chrome Extension capturing same SKU from JD and PDD -> must merge into 1 SKU with 2 offers!
+    # 3. Simulate Chrome Extension capturing a new model from JD and PDD -> must merge into 1 SKU with 2 offers!
     cap_jd = client.post(
         "/api/v1/ingest/capture",
         json={
             "session_id": sid,
             "platform": "jd",
-            "brand": "华凌",
-            "model_code": "N8HE1 Pro",
-            "title": "华凌空调 新一级能效 大1.5匹 变频挂机 N8HE1 Pro 双排铜管",
-            "shop_name": "华凌京东自营旗舰店",
+            "brand": "松下",
+            "model_code": "CS-JE13KM1",
+            "title": "松下空调 新一级能效 大1.5匹 变频挂机 CS-JE13KM1 双排铜管",
+            "shop_name": "松下京东自营旗舰店",
             "shop_type": "self_operated",
             "listed_price": 2499,
             "coupon_discount": 100,
@@ -75,7 +76,7 @@ def test_end_to_end_sessions_ingest_noise_preview_and_report():
                     "is_repeat_buyer": True,
                     "days_after_purchase": 180,
                     "rating": 5.0,
-                    "content": "装在主卧用了半年多，夏天高温制冷很快且低频实测 20dB 很安静，外机双排铜管用料扎实，美的售后上门抽真空规范。",
+                    "content": "装在主卧用了半年多，夏天高温制冷很快且低频实测 20dB 很安静，外机双排铜管用料扎实，售后上门抽真空规范。",
                 },
                 {
                     "platform": "jd",
@@ -98,10 +99,10 @@ def test_end_to_end_sessions_ingest_noise_preview_and_report():
         json={
             "session_id": sid,
             "platform": "pdd",
-            "brand": "华凌",
-            "model_code": "N8HE1 Pro",
-            "title": "【百亿补贴】华凌 N8HE1 Pro 大1.5匹新一级挂机空调",
-            "shop_name": "美系大家电授权店",
+            "brand": "松下",
+            "model_code": "CS-JE13KM1",
+            "title": "【百亿补贴】松下 CS-JE13KM1 大1.5匹新一级挂机空调",
+            "shop_name": "松下大家电授权店",
             "shop_type": "authorized",
             "listed_price": 2399,
             "coupon_discount": 80,

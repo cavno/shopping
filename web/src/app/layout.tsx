@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { JetBrains_Mono, Noto_Sans_SC, Noto_Serif_SC } from "next/font/google";
 import "./globals.css";
 import { CavnoShellLoader } from "@/components/CavnoShellLoader";
-import { TopNav } from "@/components/TopNav";
 
 const notoSans = Noto_Sans_SC({
   subsets: ["latin"],
@@ -28,9 +27,9 @@ const jetbrainsMono = JetBrains_Mono({
 const embedCavnoShell = process.env.NEXT_PUBLIC_EMBED_CAVNO_SHELL === "true";
 
 export const metadata: Metadata = {
-  title: "清滤选品 PurePick — 反营销去噪与跨平台同 SKU 决策工作台",
+  title: "清滤选品 PurePick — 去噪口碑与同款跨平台理性选购",
   description:
-    "洗去中国社交媒体软广、直播间带货话术与水军刷评，基于长周期追评满意度、回头客、问大家与跨平台真实到手价，帮你理性选购高客单价 3C 数码与大家电。",
+    "洗去社交媒体软广、直播间导流与水军刷评，基于长周期追评与跨平台真实到手价，给出清晰的「首选 / 备选 / 避雷」结论。",
 };
 
 export default function RootLayout({
@@ -45,7 +44,6 @@ export default function RootLayout({
     >
       <body>
         <CavnoShellLoader enabled={embedCavnoShell} />
-        <TopNav />
         {children}
       </body>
     </html>
