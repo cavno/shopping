@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# 清滤选品 PurePick — 零精简、零源码污染 VPS 一键部署 / 程序更新移植脚本
+# 适用主机：172.233.131.69 (cavno.org)，完全遵循 project_context.md 模板 A 与 SOP
+#
+# 用法（以 root 或具备 sudo 的 rr 执行）：
+#   首次部署：bash deploy-cavno-shopping.sh
+#   后续更新：bash deploy-cavno-shopping.sh --pull
+# ==============================================================================
+set -euo pipefail
+
+REPO_URL="${REPO_URL:-https://github.com/cavno/shopping.git}"
+REPO_DIR="${REPO_DIR:-/home/rr/shopping}"
+APP_ROOT="${APP_ROOT:-/srv/cavno/shopping}"
+CADDY_SITE="${CADDY_SITE:-/srv/gateway/conf/sites/cavno.caddy}"
+CAVNO_DIST="${CAVNO_DIST:-/srv/cavno/cavno-site/dist}"
+DO_PULL=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --pull) DO_PULL=1 ;;
+    *) echo "Unknown flag: $arg" >&2; exit 2 ;;
+  esac
+done
+
+echo "==> [1/7] 同步纯净 Git 仓库到 ${REPO_DIR}（绝不修改源仓库）"
+if [ ! -d "${REPO_DIR}/.git" ]; then
+  sudo -u rr git clone "${REPO_URL}" "${REPO_DIR}"
+elif [ "${DO_PULL}" -eq 1 ]; then
+  sudo -u rr git -C "${REPO_DIR}" fetch origin
+  sudo -u rr git -C "${REPO_DIR}" pull --ff-only
+fi
+echo "    当前提交：$(sudo -u rr git -C "${REPO_DIR}" log -1 --oneline)"
+
+echo "==> [2/7] 完整无损同步源码到 ${APP_ROOT}/src（不拆分、不精简）"
+sudo mkdir -p "${APP_ROOT}/src" "${APP_ROOT}/data"
+sudo rsync -a --delete \
+  --exclude='.git' \
+  --exclude='backend/.venv' \
+  --exclude='backend/data' \
+  --exclude='web/node_modules' \
+  --exclude='web/.next' \
+  "${REPO_DIR}/" "${APP_ROOT}/src/"
+
+sudo cp "${APP_ROOT}/src/deploy/compose.yaml" "${APP_ROOT}/compose.yaml"
+
+# Non-root container user UID 10001 needs read/write on persistent SQLite WAL dir
+sudo chown -R 10001:10001 "${APP_ROOT}/data"
+sudo chmod 0750 "${APP_ROOT}/data"
+
+echo "==> [3/7] 检查并保留生产 .env 配置（不覆盖已有凭据）"
+if ! sudo test -f "${APP_ROOT}/.env"; then
+  GEN_TOKEN="$(openssl rand -hex 24)"
+  sudo cp "${APP_ROOT}/src/.env.example" "${APP_ROOT}/.env"
+  sudo sed -i "s|^PUREPICK_ACCESS_TOKEN=.*|PUREPICK_ACCESS_TOKEN=${GEN_TOKEN}|" "${APP_ROOT}/.env"
+  sudo sed -i "s|^DATABASE_URL=.*|DATABASE_URL=sqlite:////app/data/purepick.db|" "${APP_ROOT}/.env"
+  sudo chmod 0600 "${APP_ROOT}/.env"
+  echo "    已首次生成 ${APP_ROOT}/.env（权限 0600）。"
+  echo "    已自动开启写保护令牌 PUREPICK_ACCESS_TOKEN（可在 ${APP_ROOT}/.env 查看或修改）。"
+else
+  echo "    保留已有 ${APP_ROOT}/.env（未改动）。"
+fi
+
+echo "==> [4/7] 在纯净仓库外构建并启动 Docker 容器（接入 net_cavno，零宿主机端口暴露）"
+cd "${APP_ROOT}"
+sudo docker compose up -d --build
+
+echo "==> [5/7] 幂等注册 Caddy /projects/shopping/* 路由并校验重载"
+sudo python3 "${APP_ROOT}/src/deploy/patch_caddy.py" --caddy "${CADDY_SITE}"
+sudo docker exec caddy caddy validate --config /etc/caddy/Caddyfile
+sudo docker exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+echo "==> [6/7] 幂等接入 cavno.org 全站 Projects 菜单、/projects/ 列表页与 /projects-shell.js"
+sudo python3 "${APP_ROOT}/src/deploy/integrate_cavno_site.py" --dist "${CAVNO_DIST}"
+
+echo "==> [7/7] 全链路一致性与公网 HTTPS 实测"
+CLEAN_STATUS="$(sudo -u rr git -C "${REPO_DIR}" status -s)"
+if [ -n "${CLEAN_STATUS}" ]; then
+  echo "[WARN] 源仓库存在未预期变更：${CLEAN_STATUS}" >&2
+else
+  echo "    [OK] 源仓库 ${REPO_DIR} git status 为空（零污染）。"
+fi
+
+sleep 3
+for url in \
+  "https://cavno.org/projects/" \
+  "https://cavno.org/projects/shopping/" \
+  "https://cavno.org/projects/shopping/ingest" \
+  "https://cavno.org/projects/shopping/settings" \
+  "https://cavno.org/projects/shopping/api/v1/health" \
+  "https://cavno.org/projects/shopping/api/v1/sessions"
+do
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "${url}")"
+  echo "    HTTP ${code}  ${url}"
+  if [ "${code}" != "200" ]; then
+    echo "[ERROR] 验证失败：${url} 返回 HTTP ${code}" >&2
+    exit 1
+  fi
+done
+
+echo ""
+echo "✅ 清滤选品 PurePick 已完整部署至 https://cavno.org/projects/shopping/"
+echo "   查看写保护令牌：sudo grep '^PUREPICK_ACCESS_TOKEN=' ${APP_ROOT}/.env"
+echo "   查看容器状态：  docker ps --filter name=cavno-shopping"

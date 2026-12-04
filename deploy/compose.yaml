@@ -1,0 +1,59 @@
+# Template A deployment for https://cavno.org/projects/shopping/
+# Hosted under /srv/cavno/shopping/ on net_cavno (no host ports exposed; Caddy proxies internally)
+
+services:
+  cavno-shopping-api:
+    build:
+      context: ./src/backend
+      dockerfile: Dockerfile
+    container_name: cavno-shopping-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////app/data/purepick.db
+      CORS_ORIGINS: https://cavno.org,http://localhost:3000
+    volumes:
+      - ./data:/app/data
+    mem_limit: 220m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - net_cavno
+      - shopping_internal
+
+  cavno-shopping-web:
+    build:
+      context: ./src/web
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_BASE_PATH: /projects/shopping
+        NEXT_PUBLIC_EMBED_CAVNO_SHELL: "true"
+        BACKEND_URL: http://cavno-shopping-api:8000
+    container_name: cavno-shopping-web
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://cavno-shopping-api:8000
+      NEXT_PUBLIC_BASE_PATH: /projects/shopping
+      NEXT_PUBLIC_EMBED_CAVNO_SHELL: "true"
+    depends_on:
+      cavno-shopping-api:
+        condition: service_healthy
+    mem_limit: 220m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - net_cavno
+      - shopping_internal
+
+networks:
+  net_cavno:
+    external: true
+  shopping_internal:
+    internal: true

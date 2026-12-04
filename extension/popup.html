@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>清滤选品 PurePick 采集助手</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <span class="seal">滤</span>
+      <div>
+        <h1>清滤选品 PurePick</h1>
+        <p class="subtitle">用户态采集 · 去噪比价入库</p>
+      </div>
+    </div>
+    <span id="connBadge" class="badge badge-muted">检查中…</span>
+  </header>
+
+  <main class="main">
+    <section class="field-group">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <label for="backendUrl">PurePick 服务地址</label>
+        <div style="display:flex;gap:4px;">
+          <button id="presetProd" class="btn-secondary" type="button" style="padding:2px 6px;font-size:10.5px;">cavno.org</button>
+          <button id="presetLocal" class="btn-secondary" type="button" style="padding:2px 6px;font-size:10.5px;">本地</button>
+        </div>
+      </div>
+      <div class="row">
+        <input id="backendUrl" type="text" value="https://cavno.org/projects/shopping" />
+        <button id="btnRefresh" class="btn-secondary" type="button">连接</button>
+      </div>
+      <input id="accessToken" type="password" placeholder="可选：访问令牌 (PUREPICK_ACCESS_TOKEN)" style="margin-top:4px;" />
+    </section>
+
+    <section class="field-group">
+      <label for="sessionSelect">归入选购会话</label>
+      <select id="sessionSelect">
+        <option value="">加载中...</option>
+      </select>
+    </section>
+
+    <div class="action-bar">
+      <button id="btnExtract" class="btn-primary" type="button">读取当前页面商品与评价</button>
+    </div>
+
+    <section id="previewCard" class="preview-card hidden">
+      <div class="preview-header">
+        <span id="detectedPlatform" class="pill">平台</span>
+        <span id="reviewStats" class="meta">0 条评价</span>
+      </div>
+
+      <label>商品标题</label>
+      <input id="fTitle" type="text" />
+
+      <div class="grid-2">
+        <div>
+          <label>品牌（可选）</label>
+          <input id="fBrand" type="text" placeholder="自动识别" />
+        </div>
+        <div>
+          <label>型号（用于同SKU对齐）</label>
+          <input id="fModel" type="text" placeholder="如 U2723QE" />
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <label>标价 (¥)</label>
+          <input id="fListed" type="number" step="1" />
+        </div>
+        <div>
+          <label>店铺券 (¥)</label>
+          <input id="fCoupon" type="number" step="1" value="0" />
+        </div>
+        <div>
+          <label>补贴/满减 (¥)</label>
+          <input id="fSubsidy" type="number" step="1" value="0" />
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label>店铺名称</label>
+          <input id="fShop" type="text" />
+        </div>
+        <div>
+          <label>质保 (月)</label>
+          <input id="fWarranty" type="number" value="12" />
+        </div>
+      </div>
+
+      <button id="btnSubmit" class="btn-accent" type="button">去噪入库并更新跨平台比价</button>
+    </section>
+
+    <section id="resultBox" class="result-box hidden"></section>
+  </main>
+
+  <footer class="footer">
+    <span>仅在您点击时读取当前可见页面，不自动爬行</span>
+    <a id="openWorkbench" href="http://localhost:3000" target="_blank" rel="noreferrer">打开工作台 ↗</a>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

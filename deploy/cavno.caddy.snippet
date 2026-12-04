@@ -1,0 +1,20 @@
+    # 子程序：清滤选品 PurePick（反营销去噪、同款 SKU 跨平台比价与长周期口碑工作台）
+    redir /projects/shopping /projects/shopping/ 308
+    handle_path /projects/shopping/api/* {
+        rewrite * /api{path}
+        reverse_proxy cavno-shopping-api:8000 {
+            flush_interval -1
+        }
+    }
+    handle /projects/shopping/* {
+        reverse_proxy cavno-shopping-web:3000
+    }
+
+    # --- 可选：如需像 /working/ 一样接入 Authelia 零信任 2FA 保护整个 /projects/shopping/ ---
+    # 1) 在 /srv/gateway/authelia/config/configuration.yml 的 access_control.rules.resources 中加入 '^/projects/shopping(/.*)?$'
+    # 2) 将上方 handle_path 与 handle 改为在 reverse_proxy 前增加：
+    #    forward_auth authelia:9091 {
+    #        uri /api/authz/forward-auth
+    #        copy_headers Remote-User Remote-Groups Remote-Email Remote-Name
+    #    }
+    # 3) 在 /srv/cavno/shopping/.env 中设置 TRUST_FORWARD_AUTH_HEADERS=true
