@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+from collections import Counter
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.models import Item, Topic
+from app.pipeline import build_report, effective, import_export, item_view, start_analysis
+
+router = APIRouter(prefix="/api/v1", tags=["topics"])
+
+
+@router.get("/config")
+def config_info() -> dict:
+    import os
+
+    return {"llm_configured": bool(settings.llm_api_key or os.environ.get("GEMINI_API_KEY")), "llm_model": settings.llm_model}
+
+
+@router.get("/topics")
+def list_topics(db: Session = Depends(get_db)) -> list[dict]:
+    out = []
+    for t in db.scalars(select(Topic).order_by(Topic.created_at.desc())):
+        c = Counter(effective(it)[0] for it in t.items)
+        out.append({"id": t.id, "name": t.name, "status": t.status, "status_detail": t.status_detail,
+                    "total": sum(c.values()), "useful": c.get("useful", 0), "noise": c.get("noise", 0),
+                    "products": len(t.products), "created_at": t.created_at.isoformat()})
+    return out
+
+
+@router.post("/topics/import")
+def import_data(data: dict = Body(...), analyze: bool = Query(True), topic: str | None = Query(None),
+                db: Session = Depends(get_db)) -> dict:
+    try:
+        result = import_export(db, data, topic)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if not result:
+        raise HTTPException(400, "文件里没有可导入的内容")
+    if analyze:
+        for r in result.values():
+            start_analysis(r["topic_id"])
+    return {"imported": result, "analyzing": analyze}
+
+
+def _topic(db: Session, topic_id: int) -> Topic:
+    t = db.get(Topic, topic_id)
+    if not t:
+        raise HTTPException(404, "主题不存在")
+    return t
+
+
+@router.post("/topics/{topic_id}/analyze")
+def analyze(topic_id: int, rejudge: bool = Query(False), db: Session = Depends(get_db)) -> dict:
+    t = _topic(db, topic_id)
+    if t.status == "running":
+        return {"started": False, "detail": "已经在分析中"}
+    t.status, t.status_detail = "running", "排队中"
+    db.commit()
+    start_analysis(topic_id, rejudge)
+    return {"started": True}
+
+
+@router.get("/topics/{topic_id}/report")
+def report(topic_id: int, db: Session = Depends(get_db)) -> dict:
+    return build_report(db, _topic(db, topic_id))
+
+
+@router.get("/topics/{topic_id}/items")
+def items(topic_id: int, label: str | None = None, product_key: str | None = None, ids: str | None = None,
+          social: bool = False, limit: int = Query(50, le=500), offset: int = 0, db: Session = Depends(get_db)) -> dict:
+    _topic(db, topic_id)
+    q = select(Item).where(Item.topic_id == topic_id)
+    if product_key:
+        q = q.where(Item.product_key == product_key)
+    if social:
+        q = q.where(Item.product_key.is_(None))
+    if ids:
+        q = q.where(Item.id.in_([i for i in ids.split(",") if i][:200]))
+    rows = [it for it in db.scalars(q) if not label or effective(it)[0] == label]
+    rows.sort(key=lambda it: (-(len(it.append_content or "") > 0), -(it.likes or 0)))
+    return {"total": len(rows), "items": [item_view(it) for it in rows[offset : offset + limit]]}
+
+
+@router.delete("/topics/{topic_id}")
+def delete_topic(topic_id: int, db: Session = Depends(get_db)) -> dict:
+    db.delete(_topic(db, topic_id))
+    db.commit()
+    return {"deleted": True}

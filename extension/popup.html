@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="ui.css" />
+  <title>PurePick</title>
+</head>
+<body class="popup">
+  <h1>PurePick 采集</h1>
+
+  <section>
+    <label for="topic">当前选购主题</label>
+    <div class="row">
+      <input id="topic" placeholder="例如：洗烘套装 小天鹅 本色" />
+      <button id="saveTopic">保存</button>
+    </div>
+    <p class="hint">之后采集到的所有评论和帖子都会归到这个主题下。换品类时记得改。</p>
+  </section>
+
+  <section>
+    <h2>当前页面</h2>
+    <div id="pageInfo" class="muted">读取中…</div>
+    <button id="grabState" class="secondary">读取本页内嵌内容</button>
+    <p class="hint">帖子详情页（小红书笔记、知乎回答等）的正文通常内嵌在页面里，点这个按钮补抓。</p>
+  </section>
+
+  <section>
+    <h2>已采集</h2>
+    <div id="stats" class="muted">读取中…</div>
+  </section>
+
+  <button id="openCollect">自动采集（输入品类）</button>
+  <button id="openLabel" class="secondary">打开标注 / 导出页面</button>
+  <script src="popup.js"></script>
+</body>
+</html>

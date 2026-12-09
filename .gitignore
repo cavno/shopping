@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+backend/data/
+
+# Node / Next.js
+node_modules/
+web/.next/
+web/out/
+web/.env*.local
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.local
+backend/.env
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
