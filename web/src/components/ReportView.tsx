@@ -105,9 +105,10 @@ export function ReportView({ topicId }: { topicId: number }) {
   const c = rep.counts;
   const sum = rep.summary || {};
   const byKey = Object.fromEntries(rep.products.map((p) => [p.key, p]));
-  const ranked = (sum.ranking || []).filter((r) => byKey[r.product_key]);
+  const ranked = (sum.ranking || []).filter((r) => byKey[r.product_key] && byKey[r.product_key].useful >= 3);
   const rankedKeys = new Set(ranked.map((r) => r.product_key));
-  const others = rep.products.filter((p) => !rankedKeys.has(p.key));
+  const others = rep.products.filter((p) => !rankedKeys.has(p.key) && p.useful > 0);
+  const empty = rep.products.filter((p) => !rankedKeys.has(p.key) && p.useful === 0);
   const nt = c.noise_types || {};
 
   return (
@@ -138,7 +139,7 @@ export function ReportView({ topicId }: { topicId: number }) {
         </section>
       )}
 
-      {(ranked.length > 0 || others.length > 0) && (
+      {rep.products.length > 0 && (
         <section>
           <h2>候选商品</h2>
           {ranked.map((r, i) => (
@@ -146,6 +147,19 @@ export function ReportView({ topicId }: { topicId: number }) {
           ))}
           {others.length > 0 && ranked.length > 0 && <h3 className="muted">证据不足、未排名的商品</h3>}
           {others.map((p) => <ProductCard key={p.key} p={p} onCite={setQuery} />)}
+          {empty.length > 0 && (
+            <p className="small muted">
+              没有找到真实有用评论的商品：
+              {empty.map((p, i) => (
+                <span key={p.key}>
+                  {i > 0 && "、"}
+                  <button className="link muted" onClick={() => setQuery({ title: `${p.title}：被过滤的内容`, productKey: p.key })}>
+                    {p.title.slice(0, 24)}（{p.total} 条，噪音 {p.noise}）
+                  </button>
+                </span>
+              ))}
+            </p>
+          )}
         </section>
       )}
 

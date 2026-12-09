@@ -28,7 +28,7 @@ TOPIC_SYSTEM = """你在帮一个人做大家电的购买决定。下面有两�
  "common_issues":[{"point":"这个品类普遍要注意的问题","ids":["..."]}],
  "buying_tips":[{"point":"真实用户给出的选购或安装建议","ids":["..."]}],
  "marketing_watch":"一两句话：这个主题下营销内容主要来自哪里、长什么样，提醒用户警惕"}
-ranking 只排有足够证据的商品；证据太少的商品不要硬排，在 conclusion 里说明。"""
+ranking 只排“有用评论数”不少于 3 条的商品；少于 3 条的商品证据不足，不要排名，也不要在 conclusion 里把它说成证据较多，只说明它证据不足。"""
 
 
 def _evidence(items: list[dict], limit: int = 60) -> list[dict]:
