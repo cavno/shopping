@@ -53,8 +53,13 @@
   <aside>
     <h2>统计</h2>
     <div id="stats"></div>
+    <h2>上传到 PurePick 网站</h2>
+    <input id="serverUrl" placeholder="网站地址" />
+    <input id="serverToken" type="password" placeholder="访问令牌（没设置可留空）" />
+    <button id="upload">上传并开始分析</button>
+    <div id="uploadMsg" class="small muted"></div>
     <h2>数据</h2>
-    <button id="export">导出已采集数据和标注</button>
+    <button id="export" class="secondary">导出已采集数据和标注</button>
     <button id="exportRaw" class="secondary">导出原始接口样本（调试用）</button>
     <label class="secondary file">导入标注文件<input type="file" id="import" accept=".json" hidden /></label>
     <button id="clear" class="danger">清空所有数据</button>

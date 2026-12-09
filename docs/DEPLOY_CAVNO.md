@@ -12,7 +12,7 @@
 | 顶栏无缝融入 | 前端构建开启 `NEXT_PUBLIC_BASE_PATH=/projects/shopping` 与 `NEXT_PUBLIC_EMBED_CAVNO_SHELL=true`，自动加载 `/projects-shell.js` 并为 `body.cv-embedded` 与粘性顶栏预留 `68px` 偏移 |
 | 菜单集成 | [integrate_cavno_site.py](../deploy/integrate_cavno_site.py) 幂等更新 `/srv/cavno/cavno-site/dist/` 的 `projects-shell.js`、`/projects/index.html`（03 号项目卡片）及全站 HTML 桌面/移动端 `Projects` 菜单 |
 | 数据持久化 | `/srv/cavno/shopping/data/purepick.db`（WAL 模式）与 `/srv/cavno/shopping/.env`（权限 `0600`） |
-| 安全边界 | 首次部署自动生成 `PUREPICK_ACCESS_TOKEN`（默认 `write_only` 模式：公开可浏览工作台与试用去噪沙盒，新建/删除档案、采集入库、修改/测试大模型 API Key 需携带令牌）；亦可按 [cavno.caddy.snippet](../deploy/cavno.caddy.snippet) 接入现有 Authelia v4（`auth.cavno.org`）2FA |
+| 安全边界 | 首次部署自动生成 `PUREPICK_ACCESS_TOKEN`，设置后除健康检查外所有接口都需要令牌（报告含个人选购主题，不公开）。大模型 Key 写在 `.env` 的 `LLM_API_KEY`；亦可按 [cavno.caddy.snippet](../deploy/cavno.caddy.snippet) 接入现有 Authelia v4（`auth.cavno.org`）2FA |
 
 ## 二、一键首次部署（从本地 Windows PowerShell 执行）
 

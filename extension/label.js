@@ -216,13 +216,48 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "ArrowRight") $("next").click();
 });
 
-$("export").addEventListener("click", async () => {
-  await load();
-  download(`purepick-dataset-${stamp()}.json`, {
+async function buildExport() {
+  const data = await load();
+  // candidate products from the collector carry price/shop/title for the report
+  const candidates = (data.job && data.job.candidates) || [];
+  return {
     format: "purepick-dataset/v1",
     exported_at: new Date().toISOString(),
     items: items.map((it) => ({ ...it, label: labels[it.id] || null })),
-  });
+    candidates,
+  };
+}
+
+$("export").addEventListener("click", async () => {
+  download(`purepick-dataset-${stamp()}.json`, await buildExport());
+});
+
+chrome.storage.local.get(["serverUrl", "serverToken"], (r) => {
+  $("serverUrl").value = r.serverUrl || "https://cavno.org/projects/shopping";
+  $("serverToken").value = r.serverToken || "";
+});
+
+$("upload").addEventListener("click", async () => {
+  const base = $("serverUrl").value.trim().replace(/\/+$/, "");
+  const token = $("serverToken").value.trim();
+  chrome.storage.local.set({ serverUrl: base, serverToken: token });
+  $("uploadMsg").textContent = "上传中…";
+  try {
+    const body = await buildExport();
+    // the raw copies are only for parser debugging; leave them out to keep the upload small
+    body.items = body.items.map(({ raw, ...rest }) => rest);
+    const res = await fetch(`${base}/api/v1/topics/import`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { "X-PurePick-Token": token } : {}) },
+      body: JSON.stringify(body),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.detail || `HTTP ${res.status}`);
+    const parts = Object.entries(j.imported || {}).map(([n, r]) => `「${n}」新增 ${r.added}，更新 ${r.updated}`);
+    $("uploadMsg").innerHTML = `${esc(parts.join("；"))}。已开始分析，<a href="${esc(base)}/" target="_blank">去网站查看</a>。`;
+  } catch (err) {
+    $("uploadMsg").textContent = "上传失败：" + err.message;
+  }
 });
 
 $("exportRaw").addEventListener("click", async () => {

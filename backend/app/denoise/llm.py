@@ -20,14 +20,19 @@ class LLMConfig:
 
     @classmethod
     def from_env(cls) -> "LLMConfig":
-        """PUREPICK_LLM_BASE_URL / PUREPICK_LLM_API_KEY / PUREPICK_LLM_MODEL,
-        falling back to GEMINI_API_KEY with Gemini's OpenAI-compatible endpoint."""
-        key = os.environ.get("PUREPICK_LLM_API_KEY") or os.environ.get("GEMINI_API_KEY", "")
-        base = os.environ.get("PUREPICK_LLM_BASE_URL") or GEMINI_OPENAI_BASE
-        model = os.environ.get("PUREPICK_LLM_MODEL") or "gemini-flash-latest"
+        """LLM_API_BASE_URL / LLM_API_KEY / LLM_MODEL (also read from .env);
+        GEMINI_API_KEY works as a shortcut for the default Gemini endpoint."""
+        from app.config import settings
+
+        key = settings.llm_api_key or os.environ.get("GEMINI_API_KEY", "")
         if not key:
-            raise RuntimeError("未配置大模型 API Key（PUREPICK_LLM_API_KEY 或 GEMINI_API_KEY）")
-        return cls(base_url=base.rstrip("/"), api_key=key, model=model)
+            raise RuntimeError("未配置大模型 API Key（LLM_API_KEY 或 GEMINI_API_KEY）")
+        return cls(
+            base_url=(settings.llm_api_base_url or GEMINI_OPENAI_BASE).rstrip("/"),
+            api_key=key,
+            model=settings.llm_model,
+            timeout=float(settings.llm_timeout_seconds),
+        )
 
 
 class LLMError(RuntimeError):
