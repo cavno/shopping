@@ -90,6 +90,7 @@
     if (kind !== "json" && kind !== "state") return;
     if (/^(search\.jd\.com|s\.taobao\.com)$/.test(location.hostname)) return; // product search pages: no reviews
     const site = ctx().site;
+    if (kind === "json" && !window.PurePickSites.shouldCapture(site, String(url))) return;
     let items = [];
     try {
       items = P.parseItems(payload, site, url);

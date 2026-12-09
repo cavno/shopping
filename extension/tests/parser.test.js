@@ -128,3 +128,23 @@ test("page context", () => {
   assert.equal(pageContext("https://detail.tmall.com/item.htm?id=6789", "").item_id, "6789");
   assert.equal(pageContext("https://www.xiaohongshu.com/search_result?keyword=洗烘套装", "").keyword, "洗烘套装");
 });
+
+test("Tmall rate.detaillist (real shape): follow-up, images, likes, sku", () => {
+  const json = { data: { rateList: [
+    { id: "1289647093406", feedback: "该用户未填写评价内容", feedbackDate: "2025年1月31日", reduceUserNick: "k**a",
+      userNick: "k**a", skuValueStr: "SF250-Z（无风管直吹）", feedPicPathList: ["//a.jpg", "//b.jpg"],
+      interactInfo: { likeCount: "8", commentCount: "0" }, repeatBusiness: "true",
+      extraInfoMap: { repurchaseCountOneTip: "TA近两年买过1次该商品" },
+      appendedFeed: { appendedFeedback: "不吊顶走管又想要热交换，只有这台满足要求", intervalDay: "88",
+        appendFeedPicPathList: ["//c.jpg"], createTime: "2025年4月14日" } },
+  ] } };
+  const [r] = parseItems(json, "tmall", "https://h5api.m.tmall.com/h5/mtop.taobao.rate.detaillist.get/6.0/");
+  assert.equal(r.content, "该用户未填写评价内容");
+  assert.match(r.append_content, /热交换/);
+  assert.equal(r.append_days, 88);
+  assert.equal(r.append_image_count, 1);
+  assert.equal(r.image_count, 2);
+  assert.equal(r.likes, 8);
+  assert.equal(r.sku, "SF250-Z（无风管直吹）");
+  assert.equal(r.repeat_buyer, false);
+});

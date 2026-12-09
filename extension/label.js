@@ -45,12 +45,14 @@ function fillSelect(sel, values, allText, names = {}) {
 
 function applyFilters(keepId) {
   const t = $("fTopic").value, s = $("fSite").value, k = $("fKind").value, un = $("fUnlabeled").checked;
+  const rv = $("fReview").checked;
   view = items.filter(
     (i) =>
+      (!rv || i.needs_review || i.id === keepId) &&
       (t === "" || (i.topic || "__none__") === t) &&
       (s === "" || i.site === s) &&
       (k === "" || i.kind === k) &&
-      (!un || !labels[i.id] || i.id === keepId)
+      (rv || !un || !labels[i.id] || i.id === keepId)
   );
   if (keepId) {
     const idx = view.findIndex((i) => i.id === keepId);
@@ -86,14 +88,16 @@ function renderCard() {
     it.likes !== null && it.likes !== undefined ? `<span>赞 ${fmt(it.likes)}</span>` : "",
     it.comments_count !== null && it.comments_count !== undefined ? `<span>评论 ${fmt(it.comments_count)}</span>` : "",
     it.image_count ? `<span>图/视频 ${it.image_count}</span>` : "",
+    it.repeat_buyer ? `<span class="chip">复购</span>` : "",
     it.platform_ad_flag ? `<span class="chip warn">平台标记广告</span>` : "",
   ].filter(Boolean).join(" ");
   $("card").innerHTML = `
     <div class="meta">${meta}</div>
     ${it.sku ? `<div class="muted">规格：${esc(it.sku)}</div>` : ""}
     <div class="content">${esc(it.content)}</div>
-    ${it.append_content ? `<div class="append"><b>追评${it.append_days ? `（${it.append_days} 天后）` : ""}：</b>${esc(it.append_content)}</div>` : ""}
+    ${it.append_content ? `<div class="append"><b>追评${it.append_days ? `（${it.append_days} 天后）` : ""}${it.append_image_count ? `，${it.append_image_count} 张图` : ""}：</b>${esc(it.append_content)}</div>` : ""}
     <div class="muted small">主题：${esc(it.topic || "（未设）")} · 来源页：<a href="${esc(it.page_url)}" target="_blank">${esc(it.page_title || it.page_url)}</a></div>
+    ${it.needs_review ? `<div class="chip warn">解析器更新后补出了追评，请按完整内容重新判断</div>` : ""}
     ${lab ? `<div class="current">已标注：<b>${LABEL_NAME[lab.label] || lab.label}</b></div>` : ""}
   `;
   $("labels").innerHTML = LABELS.map(
@@ -122,8 +126,33 @@ function renderStats() {
     .join("") || `<p class="muted">还没有数据。</p>`;
 }
 
+// After a parser fix, re-derive fields from each item's kept raw copy.
+// Content is kept (raw text was trimmed); follow-ups and counts are refreshed.
+async function upgradeItems() {
+  const P = window.PurePickParser;
+  const { parser_version } = await chrome.storage.local.get("parser_version");
+  if (parser_version === P.PARSER_VERSION) return;
+  const toSet = { parser_version: P.PARSER_VERSION };
+  for (const it of items) {
+    const r = P.reparseRaw(it.raw, it.site, it.kind);
+    if (!r) continue;
+    const gotAppend = r.append_content && !it.append_content;
+    const fields = ["append_content", "append_date", "append_days", "append_image_count", "image_count",
+      "likes", "comments_count", "collects", "repeat_buyer", "sku", "user_verified", "user_followers"];
+    const next = { ...it };
+    for (const f of fields) if (r[f] !== undefined && r[f] !== null && r[f] !== "") next[f] = r[f];
+    if (!it.content && r.content) next.content = r.content;
+    if (gotAppend && labels[it.id]) next.needs_review = true;
+    toSet["item:" + it.id] = next;
+  }
+  await chrome.storage.local.set(toSet);
+  await load();
+}
+
 async function refresh(keepId) {
   await load();
+  await upgradeItems();
+  $("reviewCount").textContent = `(${items.filter((i) => i.needs_review).length})`;
   fillSelect($("fTopic"), [...new Set(items.map((i) => i.topic || "__none__"))], "全部主题", { __none__: "（未设主题）" });
   fillSelect($("fSite"), [...new Set(items.map((i) => i.site))], "全部来源", SITE_NAMES);
   applyFilters(keepId);
@@ -136,9 +165,14 @@ function setLabel(labelId) {
   if (!it) return;
   const rec = { label: labelId, note: $("note").value.trim(), labeled_at: new Date().toISOString() };
   labels[it.id] = rec;
-  chrome.storage.local.set({ ["label:" + it.id]: rec }, () => {
-    const unlabeledOnly = $("fUnlabeled").checked;
-    if (unlabeledOnly) {
+  const toSet = { ["label:" + it.id]: rec };
+  if (it.needs_review) {
+    it.needs_review = false;
+    toSet["item:" + it.id] = it;
+  }
+  chrome.storage.local.set(toSet, () => {
+    const removeFromView = $("fReview").checked || $("fUnlabeled").checked;
+    if (removeFromView) {
       view.splice(pos, 1);
       pos = Math.min(pos, view.length - 1);
     } else if (pos < view.length - 1) pos++;
@@ -164,7 +198,7 @@ $("labels").addEventListener("click", (e) => {
 });
 $("prev").addEventListener("click", () => { pos = Math.max(0, pos - 1); renderCard(); });
 $("next").addEventListener("click", () => { pos = Math.min(view.length - 1, pos + 1); renderCard(); });
-for (const id of ["fTopic", "fSite", "fKind", "fUnlabeled"]) {
+for (const id of ["fTopic", "fSite", "fKind", "fUnlabeled", "fReview"]) {
   $(id).addEventListener("change", () => { pos = 0; applyFilters(); renderCard(); });
 }
 $("note").addEventListener("change", () => {
@@ -208,6 +242,7 @@ $("import").addEventListener("change", async (e) => {
     toSet["item:" + it.id] = rest;
     if (label) toSet["label:" + it.id] = label;
   }
+  toSet.parser_version = 0; // re-run field upgrade on imported items
   chrome.storage.local.set(toSet, () => refresh());
 });
 

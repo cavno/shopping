@@ -18,6 +18,7 @@
         <option value="comment">社媒评论</option>
       </select>
       <label class="inline"><input type="checkbox" id="fUnlabeled" checked /> 只看未标注</label>
+      <label class="inline"><input type="checkbox" id="fReview" /> 只看需复核 <span id="reviewCount"></span></label>
     </div>
   </header>
 
@@ -58,6 +59,7 @@
     <label class="secondary file">导入标注文件<input type="file" id="import" accept=".json" hidden /></label>
     <button id="clear" class="danger">清空所有数据</button>
   </aside>
+  <script src="parser.js"></script>
   <script src="label.js"></script>
 </body>
 </html>

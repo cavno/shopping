@@ -132,7 +132,7 @@ function buildCollectSteps(job, selected) {
       status: "pending",
     });
   }
-  const socialKeywords = [job.keyword, ...(job.settings.extraKeywords || [])];
+  const socialKeywords = [...new Set([job.keyword, ...(job.settings.extraKeywords || [])].map((kw) => S.socialQuery(job.keyword, kw)))];
   for (const k of job.sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "social")) {
     for (const kw of socialKeywords) {
       steps.push({

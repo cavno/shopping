@@ -29,6 +29,8 @@
       name: "小红书",
       kind: "social",
       searchUrl: (kw) => `https://www.xiaohongshu.com/search_result?keyword=${enc(kw)}&source=web_search_result_notes`,
+      // don't record the home recommendation feed
+      captureDeny: /homefeed|\/user\/|recommend/i,
       // post cards on the search page; clicking opens a modal that loads comments
       postCards: ["section.note-item a.cover", "section.note-item", "a[href*='/explore/']"],
       closePost: true,
@@ -37,6 +39,7 @@
       name: "知乎",
       kind: "social",
       searchUrl: (kw) => `https://www.zhihu.com/search?type=content&q=${enc(kw)}`,
+      captureDeny: /topstory|recommend|hot_list|\/me\b/i,
       // expand answers inline, comments are loaded by the comment button
       postCards: [],
       expandText: [/^阅读全文/, /^展开阅读全文/],
@@ -52,6 +55,9 @@
       name: "抖音",
       kind: "social",
       searchUrl: (kw) => `https://www.douyin.com/search/${enc(kw)}?type=video`,
+      // douyin page loads many unrelated feeds (favorites, collections, related); keep search + comments only
+      captureAllow: /\/search\/|\/comment\/|\/aweme\/detail/i,
+      captureDeny: /favorite|mix\/|listcollection|related|feed|follow/i,
       postCards: ["[data-e2e='search_video-item'] a", "a[href*='/video/']"],
       closePost: true,
     },
@@ -71,7 +77,22 @@
     betweenPagesMax: 18000,
   };
 
-  const api = { SITES, BLOCK_URL, BLOCK_TEXT, PACE };
+  // Should a response from this URL be recorded on this site?
+  function shouldCapture(siteKey, url) {
+    const cfg = SITES[siteKey === "taobao" ? "tmall" : siteKey];
+    if (!cfg) return true;
+    if (cfg.captureDeny && cfg.captureDeny.test(url)) return false;
+    if (cfg.captureAllow && !cfg.captureAllow.test(url)) return false;
+    return true;
+  }
+
+  // Social searches combine extra keywords with the category so "壁挂式" becomes "新风系统 壁挂式".
+  function socialQuery(category, kw) {
+    if (!kw || kw === category) return category;
+    return kw.includes(category) ? kw : `${category} ${kw}`;
+  }
+
+  const api = { shouldCapture, socialQuery, SITES, BLOCK_URL, BLOCK_TEXT, PACE };
   root.PurePickSites = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : globalThis);

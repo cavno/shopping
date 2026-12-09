@@ -9,6 +9,8 @@
     "reviewContent", "feedback", "evaluation",
     // social
     "desc", "text_raw", "text", "excerpt", "display_title", "title", "comment",
+    // follow-up objects
+    "appendedFeedback", "appendFeedback", "appendContent", "appendedWordContent",
   ];
   const TITLE_KEYS = ["title", "display_title", "question_title"];
   const ID_KEYS = [
@@ -23,7 +25,7 @@
   const SCORE_KEYS = ["score", "commentScore", "star", "rating", "rateStar", "goldStar"];
   const SKU_KEYS = [
     "skuText", "productColor", "productSize", "auctionSku", "skuInfo", "wareAttribute",
-    "skuMap", "skuDesc",
+    "skuValueStr", "skuMap", "skuDesc",
   ];
   const USER_OBJ_KEYS = ["user", "author", "user_info", "userInfo"];
   const USER_NAME_KEYS = [
@@ -31,12 +33,12 @@
     "screen_name", "name", "nick_name",
   ];
   const LEVEL_KEYS = ["userLevelName", "userLevel", "plusAvailable", "userVipLevel", "userStar", "tmallSweetLevel"];
-  const LIKE_KEYS = ["liked_count", "digg_count", "voteup_count", "attitudes_count", "like_count", "usefulVoteCount", "praiseCnt"];
-  const COMMENT_COUNT_KEYS = ["comment_count", "comments_count", "sub_comment_count", "replyCount", "replyCnt"];
+  const LIKE_KEYS = ["likeCount", "liked_count", "digg_count", "voteup_count", "attitudes_count", "like_count", "usefulVoteCount", "praiseCnt"];
+  const COMMENT_COUNT_KEYS = ["commentCount", "comment_count", "comments_count", "sub_comment_count", "replyCount", "replyCnt"];
   const COLLECT_KEYS = ["collected_count", "collect_count", "favorite_count"];
   const IMAGE_KEYS = [
     "images", "pictureInfoList", "pics", "picUrls", "reviewPicPathList", "imageList",
-    "photos", "largePicUrls", "image_list", "pic_ids",
+    "photos", "largePicUrls", "image_list", "pic_ids", "feedPicPathList", "feedPicList",
   ];
   // wrapper objects that hold the real post (search results etc.)
   const UNWRAP_KEYS = ["note_card", "aweme_info", "mblog", "object", "target", "note", "comment_info"];
@@ -173,6 +175,7 @@
         const t = textOf(v) || (typeof v.appendedWordContent === "string" ? v.appendedWordContent : "");
         if (t) {
           return {
+            images: Math.max(...["appendFeedPicPathList", "appendFeedPicList", "pics", "images"].map((k) => (Array.isArray(v[k]) ? v[k].length : 0))),
             content: t.trim(),
             date: normDate(pick(v, DATE_KEYS)),
             days: toNumber(pick(v, DAYS_KEYS)),
@@ -186,6 +189,7 @@
   }
 
   function skuText(obj) {
+    if (typeof obj.skuValueStr === "string" && obj.skuValueStr.trim()) return obj.skuValueStr.trim().slice(0, 200);
     const parts = [];
     for (const k of SKU_KEYS) {
       const v = obj[k];
@@ -246,6 +250,13 @@
     };
   }
 
+  function repeatBuyer(o) {
+    if (o.isRepeatBuyer === true || o.repurchase === true) return true;
+    const ex = o.extraInfoMap;
+    if (isObj(ex) && typeof ex.repurchaseCountOneTip === "string" && /买过\s*[2-9]|买过\s*\d{2,}/.test(ex.repurchaseCountOneTip)) return true;
+    return false;
+  }
+
   function normalize(item, site, kindHint) {
     const o = unwrap(item);
     const append = ECOMMERCE.has(site) ? findAppend(o) : null;
@@ -273,9 +284,11 @@
       collects: toNumber(pickDeep(o, COLLECT_KEYS)),
       image_count: imageCount(o),
       platform_ad_flag: Boolean(ad),
+      repeat_buyer: repeatBuyer(o),
       append_content: append ? append.content : "",
       append_date: append ? append.date : null,
       append_days: append ? append.days : toNumber(pick(o, DAYS_KEYS)),
+      append_image_count: append && append.images ? append.images : 0,
       raw: trimRaw(item),
     };
   }
@@ -358,7 +371,15 @@
     return { site, item_id: itemId, keyword, title: title || "", url: href };
   }
 
-  const api = { parseItems, pageContext, siteFromHost, ECOMMERCE: [...ECOMMERCE] };
+  // Re-normalize one stored item from its kept raw copy (after parser fixes).
+  function reparseRaw(raw, site, kind) {
+    if (!raw) return null;
+    const r = normalize(raw, site, kind === "comment" ? "comment" : "post");
+    return r;
+  }
+
+  const PARSER_VERSION = 2;
+  const api = { PARSER_VERSION, parseItems, reparseRaw, pageContext, siteFromHost, ECOMMERCE: [...ECOMMERCE] };
   root.PurePickParser = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
