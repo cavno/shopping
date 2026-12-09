@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="ui.css" />
+  <title>PurePick 自动采集</title>
+</head>
+<body class="collect-page">
+  <header><h1>PurePick 自动采集</h1><a href="label.html">去标注 →</a></header>
+  <main>
+    <section id="setup" class="card">
+      <label for="keyword"><b>品类或型号</b></label>
+      <div class="row"><input id="keyword" placeholder="例如：洗烘套装" /></div>
+      <label for="extra"><b>社媒额外关键词</b>（可选，用逗号分隔，比如候选型号名）</label>
+      <div class="row"><input id="extra" placeholder="例如：小天鹅本色, 海尔云溪" /></div>
+      <div class="sites" id="sites"></div>
+      <details>
+        <summary>采集量设置</summary>
+        <div class="row">每个评论列表最多 <input id="capPerList" type="number" value="120" min="20" max="500" /> 条</div>
+        <div class="row">社媒搜索页滚动 <input id="maxScrolls" type="number" value="8" min="1" max="30" /> 次</div>
+        <div class="row">社媒每次打开热门帖子 <input id="openPosts" type="number" value="5" min="0" max="20" /> 篇</div>
+      </details>
+      <p class="hint">开始后会打开一个新窗口自动浏览，速度故意放慢。请不要最小化那个窗口，可以切到别的窗口做事。遇到验证码或登录页会暂停，在那个窗口里处理完会自动继续。请先在这些网站登录好。</p>
+      <button id="start">1. 搜索候选商品</button>
+    </section>
+
+    <section id="choose" class="card hidden">
+      <h2>2. 勾选要采集评论的商品（建议 2 到 4 个型号，每个型号可以同时选京东和天猫）</h2>
+      <p class="hint">标了“广告”的是平台推广位，排序靠前不代表口碑好。</p>
+      <div id="candidates"></div>
+      <button id="collect">开始采集评论和社媒内容</button>
+    </section>
+
+    <section class="card">
+      <div class="row"><b id="phase">未开始</b><span id="statusText" class="muted"></span></div>
+      <div id="blocked" class="blocked hidden">遇到验证码或登录页，已暂停。请切到采集窗口完成验证或登录，完成后会自动继续。</div>
+      <div id="steps"></div>
+      <button id="stop" class="danger">停止</button>
+      <h2>日志</h2>
+      <ol id="log" class="log"></ol>
+    </section>
+  </main>
+  <script src="sites.js"></script>
+  <script src="collect.js"></script>
+</body>
+</html>

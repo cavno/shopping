@@ -53,6 +53,10 @@ $("grabState").addEventListener("click", async () => {
   chrome.tabs.sendMessage(tab.id, { type: "PUREPICK_GRAB_STATE" }, () => setTimeout(render, 800));
 });
 
+$("openCollect").addEventListener("click", () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL("collect.html") });
+});
+
 $("openLabel").addEventListener("click", () => {
   chrome.tabs.create({ url: chrome.runtime.getURL("label.html") });
 });

@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "PurePick 评论采集与标注",
-  "version": "0.2.0",
-  "description": "在你自己浏览京东/淘宝/天猫商品评论，以及小红书、知乎、微博、抖音时，被动记录页面本身加载的评论和帖子，并提供本地标注工具。不主动请求、不翻页、不绕过验证。",
+  "version": "0.3.0",
+  "description": "输入品类后，在你自己的浏览器里慢速浏览京东/天猫与小红书、知乎、微博、抖音，记录页面本身加载的评论和帖子；也可手动浏览采集。遇到验证码或登录会暂停等你处理。自带本地标注工具。",
   "permissions": [
     "storage",
-    "unlimitedStorage"
+    "unlimitedStorage",
+    "tabs"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -35,7 +36,9 @@
         "*://weibo.com/*",
         "*://s.weibo.com/*",
         "*://m.weibo.cn/*",
-        "*://www.douyin.com/*"
+        "*://www.douyin.com/*",
+        "*://search.jd.com/*",
+        "*://s.taobao.com/*"
       ],
       "js": [
         "hook.js"
@@ -57,13 +60,20 @@
         "*://weibo.com/*",
         "*://s.weibo.com/*",
         "*://m.weibo.cn/*",
-        "*://www.douyin.com/*"
+        "*://www.douyin.com/*",
+        "*://search.jd.com/*",
+        "*://s.taobao.com/*"
       ],
       "js": [
         "parser.js",
-        "bridge.js"
+        "sites.js",
+        "bridge.js",
+        "driver.js"
       ],
       "run_at": "document_start"
     }
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }

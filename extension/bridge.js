@@ -44,6 +44,7 @@
       added++;
     }
     if (added) await new Promise((res) => chrome.storage.local.set(toSet, res));
+    window.__ppAdded = (window.__ppAdded || 0) + added; // read by driver.js
     return added;
   }
 
@@ -87,6 +88,7 @@
       return;
     }
     if (kind !== "json" && kind !== "state") return;
+    if (/^(search\.jd\.com|s\.taobao\.com)$/.test(location.hostname)) return; // product search pages: no reviews
     const site = ctx().site;
     let items = [];
     try {

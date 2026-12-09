@@ -41,3 +41,17 @@ kbd { font: 11px monospace; border: 1px solid var(--line); border-radius: 3px; p
 .nav { justify-content: flex-start; }
 .guide { margin-top: 18px; font-size: 13px; }
 .stat { border-bottom: 1px solid var(--line); padding: 6px 0; font-size: 13px; }
+
+.hidden { display: none !important; }
+.popup #openCollect { width: 100%; margin-bottom: 8px; }
+.collect-page header { padding: 12px 24px; border-bottom: 1px solid var(--line); background: #fff; display: flex; justify-content: space-between; align-items: center; }
+.collect-page header h1 { margin: 0; }
+.collect-page main { padding: 20px 24px; max-width: 900px; }
+.collect-page input[type=number] { width: 70px; }
+.sites { margin: 10px 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.cand { display: flex; gap: 6px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.step { font-size: 13px; padding: 2px 0; }
+.step.running { color: var(--accent); }
+.step.failed { color: #c00; }
+.blocked { background: #fff1e0; color: var(--warn); padding: 10px 12px; border-radius: 6px; margin: 8px 0; font-weight: 600; }
+.log { font-size: 12px; padding-left: 18px; max-height: 300px; overflow: auto; }
