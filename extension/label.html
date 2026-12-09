@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="ui.css" />
+  <title>PurePick 标注</title>
+</head>
+<body class="label-page">
+  <header>
+    <h1>PurePick 标注</h1>
+    <div class="filters">
+      <select id="fTopic"></select>
+      <select id="fSite"></select>
+      <select id="fKind">
+        <option value="">全部类型</option>
+        <option value="review">电商评论</option>
+        <option value="post">社媒帖子</option>
+        <option value="comment">社媒评论</option>
+      </select>
+      <label class="inline"><input type="checkbox" id="fUnlabeled" checked /> 只看未标注</label>
+    </div>
+  </header>
+
+  <main>
+    <div id="progress" class="muted"></div>
+    <article id="card" class="card"></article>
+
+    <div id="labels" class="labels"></div>
+    <div class="row">
+      <input id="note" placeholder="备注（可选）：比如“提到 3 个月后漏水”、“和另外 5 条话术一样”" />
+    </div>
+    <div class="row nav">
+      <button id="prev" class="secondary">← 上一条</button>
+      <button id="next" class="secondary">下一条 →</button>
+      <span class="hint">快捷键：数字键标注并跳到下一条，← → 翻页</span>
+    </div>
+
+    <details class="guide">
+      <summary>标注标准</summary>
+      <ul>
+        <li><b>真实·有信息量</b>：能看出真实使用，有具体细节（参数、场景、使用时长、问题、售后），好评差评都算。</li>
+        <li><b>真实·信息量低</b>：像真人写的，但只有“挺好的”“送货快”这类，对选购没帮助。</li>
+        <li><b>刷单/水军/返现</b>：默认好评、凑字模板、返现话术、多条雷同、控评。</li>
+        <li><b>软广/导流</b>：博主恰饭、隐性广告、只夸不说缺点并引导下单或领券。</li>
+        <li><b>官方/商家营销</b>：品牌官号、店铺号、客服回复、经销商发帖。</li>
+        <li><b>无关</b>：和这个品牌或型号无关的内容。</li>
+        <li><b>不确定</b>：拿不准的先放这里，后面再看。</li>
+      </ul>
+    </details>
+  </main>
+
+  <aside>
+    <h2>统计</h2>
+    <div id="stats"></div>
+    <h2>数据</h2>
+    <button id="export">导出已采集数据和标注</button>
+    <button id="exportRaw" class="secondary">导出原始接口样本（调试用）</button>
+    <label class="secondary file">导入标注文件<input type="file" id="import" accept=".json" hidden /></label>
+    <button id="clear" class="danger">清空所有数据</button>
+  </aside>
+  <script src="label.js"></script>
+</body>
+</html>
