@@ -122,6 +122,52 @@
 
   // ---- commands ----
 
+  // Candidates from the search API responses the page loaded (works even when
+  // result cards have no plain links).
+  const PID_KEYS = ["wareId", "skuId", "item_id", "itemId", "nid", "auctionId"];
+  const PTITLE_KEYS = ["wareName", "title", "raw_title", "itemName", "name"];
+  const PPRICE_KEYS = ["jdPrice", "realPrice", "price", "view_price", "priceShow", "finalPrice"];
+  const PCOUNT_KEYS = ["commentFuzzy", "commentCount", "comment_count", "realSales", "view_sales", "sales"];
+  const PSHOP_KEYS = ["shopName", "nick", "shop_name"];
+  const strip = (s) => String(s).replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  function pickKey(o, keys) {
+    for (const k of keys) if (o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k];
+    return undefined;
+  }
+  function candidatesFromJson(siteKey) {
+    const out = [];
+    const seen = new Set();
+    const walk = (node, depth) => {
+      if (!node || depth > 9) return;
+      if (Array.isArray(node)) return node.forEach((x) => walk(x, depth + 1));
+      if (typeof node !== "object") return;
+      const id = pickKey(node, PID_KEYS);
+      const title = pickKey(node, PTITLE_KEYS);
+      if (id && typeof title === "string" && /^\d{5,}$/.test(String(id)) && strip(title).length >= 6) {
+        const sid = String(id);
+        if (!seen.has(sid)) {
+          seen.add(sid);
+          const price = pickKey(node, PPRICE_KEYS);
+          const shopRaw = pickKey(node, PSHOP_KEYS) || (node.shopInfo && node.shopInfo.title) || "";
+          out.push({
+            site: siteKey,
+            id: sid,
+            url: siteKey === "jd" ? `https://item.jd.com/${sid}.html` : `https://detail.tmall.com/item.htm?id=${sid}`,
+            title: strip(title).slice(0, 120),
+            price: price !== undefined ? Number(String(price).replace(/[^\d.]/g, "")) || null : null,
+            reviews: String(pickKey(node, PCOUNT_KEYS) || ""),
+            shop: strip(typeof shopRaw === "string" ? shopRaw : ""),
+            is_ad: Boolean(node.adFlag || node.isAd || node.is_p4p || node.p4p || node.isP4p),
+          });
+        }
+        return;
+      }
+      for (const v of Object.values(node)) walk(v, depth + 1);
+    };
+    for (const j of window.__ppSearchJson || []) walk(j, 0);
+    return out;
+  }
+
   async function discover(siteKey, maxScrolls) {
     const cfg = S.SITES[siteKey];
     await waitIfBlocked();
@@ -155,6 +201,9 @@
         shop,
         is_ad: isAd,
       });
+    }
+    for (const c of candidatesFromJson(siteKey)) {
+      if (!found.has(c.id)) found.set(c.id, c);
     }
     return { candidates: [...found.values()].slice(0, 40) };
   }

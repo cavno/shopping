@@ -88,7 +88,11 @@
       return;
     }
     if (kind !== "json" && kind !== "state") return;
-    if (/^(search\.jd\.com|s\.taobao\.com)$/.test(location.hostname)) return; // product search pages: no reviews
+    if (/^(search\.jd\.com|s\.taobao\.com)$/.test(location.hostname)) {
+      // product search pages: keep the JSON for driver.js to find candidates, never store as reviews
+      (window.__ppSearchJson = window.__ppSearchJson || []).push(payload);
+      return;
+    }
     const site = ctx().site;
     if (kind === "json" && !window.PurePickSites.shouldCapture(site, String(url))) return;
     let items = [];

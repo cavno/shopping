@@ -5,7 +5,7 @@
   if (window.__PUREPICK_HOOKED__) return;
   window.__PUREPICK_HOOKED__ = true;
 
-  const REVIEW_URL = /comment|review|rate|evaluat|feedback|club\.jd|ugc|api\/sns\/web|\/api\/v[34]\/|search_v3|\/ajax\/(statuses|side|feed|search)|api\/container|aweme\/v1|api\/statuses|mtop\.taobao\.rate/i;
+  const REVIEW_URL = /comment|review|rate|evaluat|feedback|club\.jd|ugc|api\/sns\/web|\/api\/v[34]\/|search_v3|\/ajax\/(statuses|side|feed|search)|api\/container|aweme\/v1|api\/statuses|mtop\.taobao\.rate|searchWare|pc_search|wirelessrecommend|wsearch/i;
   const MSG = "__PUREPICK_CAPTURE__";
 
   function post(kind, url, payload) {
