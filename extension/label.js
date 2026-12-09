@@ -220,7 +220,9 @@ async function buildExport() {
   const data = await load();
   // candidate products from the collector carry price/shop/title for the report
   const candidates = (data.job && data.job.candidates) || [];
+  const prices = Object.entries(data).filter(([k]) => k.startsWith("price:")).map(([, v]) => v);
   return {
+    prices,
     format: "purepick-dataset/v1",
     exported_at: new Date().toISOString(),
     items: items.map((it) => ({ ...it, label: labels[it.id] || null })),

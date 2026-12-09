@@ -15,7 +15,7 @@ from app.denoise.features import compute_signals
 from app.denoise.judge import GOLD_TO_LABEL, judge_batch
 from app.denoise.llm import LLMConfig
 from app.denoise.summarize import summarize_product, summarize_topic
-from app.models import Item, Product, Topic
+from app.models import Item, PricePoint, Product, Topic
 
 log = logging.getLogger("purepick")
 SITE_NAMES = {"jd": "京东", "tmall": "天猫", "taobao": "淘宝", "xiaohongshu": "小红书", "zhihu": "知乎", "weibo": "微博", "douyin": "抖音"}
@@ -51,7 +51,7 @@ def import_export(db: Session, data: dict, topic_name: str | None = None) -> dic
     items = data.get("items") or []
     if not isinstance(items, list):
         raise ValueError("文件里没有 items 列表，请上传扩展“导出已采集数据和标注”生成的文件")
-    result: dict[str, dict] = defaultdict(lambda: {"added": 0, "updated": 0})
+    result: dict[str, dict] = defaultdict(lambda: {"added": 0, "updated": 0, "prices": 0})
     topics: dict[str, Topic] = {}
 
     def topic_for(name: str) -> Topic:
@@ -111,6 +111,31 @@ def import_export(db: Session, data: dict, topic_name: str | None = None) -> dic
         else:
             db.add(Item(id=raw_it["id"], topic_id=t.id, **fields))
             result[name]["added"] += 1
+
+    # prices the user saw on product pages (one point per product per day, latest wins)
+    for pr in data.get("prices") or []:
+        if not isinstance(pr, dict) or not pr.get("product_key") or not isinstance(pr.get("final_price"), (int, float)):
+            continue
+        name = (topic_name or pr.get("topic") or "").strip()
+        targets = [topics[name]] if name in topics else ([topic_for(name)] if name else list(topics.values()))
+        day = str(pr.get("captured_at") or "")[:10]
+        for t in targets:
+            if not db.get(Product, (pr["product_key"], t.id)):
+                db.add(Product(key=pr["product_key"], topic_id=t.id, site=pr.get("site") or pr["product_key"].split(":")[0],
+                               title=(pr.get("title") or "")[:300], url=(pr.get("url") or "")[:500]))
+                db.flush()
+            pp = db.scalar(select(PricePoint).where(PricePoint.topic_id == t.id, PricePoint.product_key == pr["product_key"],
+                                                    PricePoint.day == day))
+            if not pp:
+                pp = PricePoint(topic_id=t.id, product_key=pr["product_key"], day=day)
+                db.add(pp)
+            pp.final_price = float(pr["final_price"])
+            pp.final_label = (pr.get("final_label") or "")[:40]
+            pp.listed_price = float(pr["listed_price"]) if isinstance(pr.get("listed_price"), (int, float)) else None
+            pp.spec = (pr.get("spec") or "")[:200]
+            pp.captured_at = str(pr.get("captured_at") or "")[:40]
+            db.flush()
+            result[t.name]["prices"] = result[t.name].get("prices", 0) + 1
 
     # candidate prices/shops from the collector, when the export carries them
     for c in data.get("candidates") or []:
@@ -203,8 +228,11 @@ def analyze_topic(topic_id: int, rejudge: bool = False) -> None:
             useful = by_product.get(p.key, [])
             p.summary = summarize_product(cfg, t.name, p.title, useful)
             db.commit()
+            pts = list(db.scalars(select(PricePoint).where(PricePoint.topic_id == topic_id, PricePoint.product_key == p.key)
+                                  .order_by(PricePoint.day)))
+            price = pts[-1].final_price if pts else p.price
             product_briefs.append({"product_key": p.key, "商品": p.title, "平台": SITE_NAMES.get(p.site, p.site),
-                                   "价格": p.price, "有用评论数": len(useful), "总结": p.summary})
+                                   "到手价": price, "有用评论数": len(useful), "总结": p.summary})
 
         _set_status(db, t, "running", "正在生成选购建议")
         stats = noise_stats(items)
@@ -264,15 +292,26 @@ def build_report(db: Session, t: Topic) -> dict:
             per_product[it.product_key][effective(it)[0]] += 1
             if it.append_content:
                 followups[it.product_key] += 1
+    price_hist: dict[str, list[PricePoint]] = defaultdict(list)
+    for pp in db.scalars(select(PricePoint).where(PricePoint.topic_id == t.id).order_by(PricePoint.day)):
+        price_hist[pp.product_key].append(pp)
     products = []
     for p in db.scalars(select(Product).where(Product.topic_id == t.id)):
         c = per_product.get(p.key, Counter())
+        hist = price_hist.get(p.key, [])
+        latest = hist[-1] if hist else None
         total = sum(c.values())
         products.append({
             "key": p.key, "site": p.site, "site_name": SITE_NAMES.get(p.site, p.site), "title": p.title,
             "shop": p.shop, "price": p.price, "url": p.url, "total": total, "useful": c.get("useful", 0),
             "noise": c.get("noise", 0), "noise_ratio": round(c.get("noise", 0) / total, 2) if total else None,
             "followups": followups.get(p.key, 0), "summary": p.summary,
+            "price_info": {
+                "final": latest.final_price, "final_label": latest.final_label, "listed": latest.listed_price,
+                "spec": latest.spec, "day": latest.day, "count": len(hist),
+                "min": min(h.final_price for h in hist), "max": max(h.final_price for h in hist),
+                "history": [{"day": h.day, "final": h.final_price, "listed": h.listed_price} for h in hist[-30:]],
+            } if latest else None,
         })
     # products with the most real evidence first
     products.sort(key=lambda x: (-x["useful"], x["noise_ratio"] or 0))

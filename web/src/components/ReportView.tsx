@@ -42,8 +42,21 @@ function ProductCard({ p, rank, why, onCite }: { p: Product; rank?: number; why?
           <div className="muted small">
             {p.site_name}
             {p.shop ? ` · ${p.shop}` : ""}
-            {p.price ? ` · ¥${p.price}` : ""}
+            {!p.price_info && p.price ? ` · 搜索页价格 ¥${p.price}` : ""}
           </div>
+          {p.price_info && (
+            <div className="price small">
+              <b>¥{p.price_info.final}</b>
+              <span className="muted">
+                {p.price_info.final_label ? ` ${p.price_info.final_label}` : ""}
+                {p.price_info.listed ? `，标价 ¥${p.price_info.listed}` : ""}
+                {p.price_info.spec ? `，${p.price_info.spec}` : ""}
+                {`（${p.price_info.day.slice(5)} 你看到的价格`}
+                {p.price_info.count > 1 ? `；记录 ${p.price_info.count} 天，最低 ¥${p.price_info.min}，最高 ¥${p.price_info.max}` : ""}
+                {"）"}
+              </span>
+            </div>
+          )}
         </div>
         <div className="metrics">
           <div><b>{p.useful}</b><span>真实有用</span></div>

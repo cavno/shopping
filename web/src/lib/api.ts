@@ -57,6 +57,17 @@ export type Product = {
   noise_ratio: number | null;
   followups: number;
   summary: ProductSummary | null;
+  price_info: {
+    final: number;
+    final_label: string;
+    listed: number | null;
+    spec: string;
+    day: string;
+    count: number;
+    min: number;
+    max: number;
+    history: { day: string; final: number; listed: number | null }[];
+  } | null;
 };
 
 export type TopicSummary = {

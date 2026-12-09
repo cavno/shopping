@@ -28,6 +28,7 @@ class Topic(Base):
 
     items: Mapped[list["Item"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
     products: Mapped[list["Product"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
+    prices: Mapped[list["PricePoint"]] = relationship(cascade="all, delete-orphan")
 
 
 class Product(Base):
@@ -96,3 +97,19 @@ class Item(Base):
             "image_count": self.image_count,
             **{k: v for k, v in (self.extra or {}).items() if k in ("user_followers", "user_verified_reason", "platform_ad_flag")},
         }
+
+
+class PricePoint(Base):
+    """A price the user saw on a product page (logged in, with their coupons/subsidies)."""
+
+    __tablename__ = "price_points"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id", ondelete="CASCADE"), index=True)
+    product_key: Mapped[str] = mapped_column(String(80), index=True)
+    day: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD, one point per product per day
+    final_price: Mapped[float] = mapped_column(Float)
+    final_label: Mapped[str] = mapped_column(String(40), default="")
+    listed_price: Mapped[float | None] = mapped_column(Float, nullable=True)
+    spec: Mapped[str] = mapped_column(String(200), default="")
+    captured_at: Mapped[str] = mapped_column(String(40), default="")

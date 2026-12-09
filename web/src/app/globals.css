@@ -68,3 +68,5 @@ input { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-
   .points-grid { grid-template-columns: 1fr; }
   .product-head { flex-direction: column; }
 }
+.price { margin-top: 2px; }
+.price b { color: var(--bad); font-size: 16px; margin-right: 4px; }

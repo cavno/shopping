@@ -213,6 +213,10 @@
     const stepStart = added();
     await sleep(rand(2000, 4000));
     await waitIfBlocked();
+    if (window.__ppCapturePrice) {
+      const pr = await window.__ppCapturePrice("collect");
+      if (pr) progress(`记录价格：¥${pr.final_price}${pr.listed_price ? `（标价 ¥${pr.listed_price}）` : ""}`);
+    }
     // reach the review area
     for (let i = 0; i < 3 && !findByText(cfg.openReviews); i++) await scrollOnce();
     const open = findByText(cfg.openReviews);

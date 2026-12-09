@@ -95,3 +95,25 @@ def test_token_guard(client, monkeypatch):
 
 def test_bad_upload(client):
     assert client.post("/api/v1/topics/import", json={"foo": 1}).status_code == 400
+
+
+def test_prices_history(client):
+    exp = dict(EXPORT)
+    exp["prices"] = [
+        {"product_key": "tmall:111", "site": "tmall", "final_price": 3299, "final_label": "券后", "listed_price": 3699,
+         "spec": "SF250", "topic": "新风系统", "captured_at": "2026-12-01T10:00:00Z"},
+        {"product_key": "tmall:111", "site": "tmall", "final_price": 3199, "final_label": "券后", "listed_price": 3699,
+         "spec": "SF250", "topic": "新风系统", "captured_at": "2026-12-09T10:00:00Z"},
+        {"product_key": "tmall:111", "site": "tmall", "final_price": 3150, "final_label": "券后",
+         "topic": "新风系统", "captured_at": "2026-12-09T18:00:00Z"},  # same day: replaces
+        {"product_key": "jd:100222", "site": "jd", "final_price": 2999, "title": "远大 SF250 京东", "topic": "新风系统",
+         "captured_at": "2026-12-09T10:00:00Z"},  # price-only product
+    ]
+    r = client.post("/api/v1/topics/import", json=exp, params={"analyze": False})
+    assert r.json()["imported"]["新风系统"]["prices"] == 4
+    tid = r.json()["imported"]["新风系统"]["topic_id"]
+    rep = client.get(f"/api/v1/topics/{tid}/report").json()
+    pi = {p["key"]: p["price_info"] for p in rep["products"]}
+    assert pi["tmall:111"]["final"] == 3150 and pi["tmall:111"]["count"] == 2
+    assert pi["tmall:111"]["min"] == 3150 and pi["tmall:111"]["max"] == 3299
+    assert pi["jd:100222"]["final"] == 2999
