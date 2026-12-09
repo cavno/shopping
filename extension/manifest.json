@@ -1,21 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "清滤选品 PurePick — 用户态商品与真实口碑采集助手",
-  "version": "0.1.0",
-  "description": "在您已打开的京东/淘宝/天猫/拼多多及评测社区页面，一键提取同款 SKU 价格、追评、回头客与问大家，送入本地清滤选品引擎去噪比价。",
+  "name": "PurePick 评论采集与标注",
+  "version": "0.4.0",
+  "description": "输入品类后，在你自己的浏览器里慢速浏览京东/天猫与小红书、知乎、微博、抖音，记录页面本身加载的评论和帖子；也可手动浏览采集。遇到验证码或登录会暂停等你处理。自带本地标注工具。",
   "permissions": [
-    "activeTab",
-    "scripting",
-    "storage"
-  ],
-  "host_permissions": [
-    "https://cavno.org/*",
-    "http://localhost:8000/*",
-    "http://127.0.0.1:8000/*"
+    "storage",
+    "unlimitedStorage",
+    "tabs"
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "清滤选品采集助手",
+    "default_title": "PurePick 评论采集",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
@@ -27,9 +22,6 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "background": {
-    "service_worker": "background.js"
-  },
   "content_scripts": [
     {
       "matches": [
@@ -38,19 +30,51 @@
         "*://item.taobao.com/*",
         "*://detail.tmall.com/*",
         "*://detail.tmall.hk/*",
-        "*://*.yangkeduo.com/*",
+        "*://www.xiaohongshu.com/*",
         "*://www.zhihu.com/*",
         "*://zhuanlan.zhihu.com/*",
-        "*://www.xiaohongshu.com/*",
-        "*://post.smzdm.com/*",
-        "*://www.smzdm.com/*",
-        "*://tousu.sina.com.cn/*"
+        "*://weibo.com/*",
+        "*://s.weibo.com/*",
+        "*://m.weibo.cn/*",
+        "*://www.douyin.com/*",
+        "*://search.jd.com/*",
+        "*://s.taobao.com/*"
       ],
       "js": [
-        "content/extractors.js",
-        "content/content.js"
+        "hook.js"
       ],
-      "run_at": "document_idle"
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "*://item.jd.com/*",
+        "*://npcitem.jd.hk/*",
+        "*://item.taobao.com/*",
+        "*://detail.tmall.com/*",
+        "*://detail.tmall.hk/*",
+        "*://www.xiaohongshu.com/*",
+        "*://www.zhihu.com/*",
+        "*://zhuanlan.zhihu.com/*",
+        "*://weibo.com/*",
+        "*://s.weibo.com/*",
+        "*://m.weibo.cn/*",
+        "*://www.douyin.com/*",
+        "*://search.jd.com/*",
+        "*://s.taobao.com/*"
+      ],
+      "js": [
+        "parser.js",
+        "sites.js",
+        "bridge.js",
+        "price.js",
+        "driver.js"
+      ],
+      "run_at": "document_start"
     }
-  ]
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
 }

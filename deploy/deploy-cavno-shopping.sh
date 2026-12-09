@@ -85,10 +85,7 @@ sleep 3
 for url in \
   "https://cavno.org/projects/" \
   "https://cavno.org/projects/shopping/" \
-  "https://cavno.org/projects/shopping/ingest/" \
-  "https://cavno.org/projects/shopping/settings/" \
-  "https://cavno.org/projects/shopping/api/v1/health" \
-  "https://cavno.org/projects/shopping/api/v1/sessions"
+  "https://cavno.org/projects/shopping/api/v1/health"
 do
   code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "${url}")"
   echo "    HTTP ${code}  ${url}"
@@ -107,5 +104,8 @@ fi
 
 echo ""
 echo "✅ 清滤选品 PurePick 已完整部署至 https://cavno.org/projects/shopping/"
-echo "   查看写保护令牌：sudo grep '^PUREPICK_ACCESS_TOKEN=' ${APP_ROOT}/.env"
+echo "   查看访问令牌：sudo grep '^PUREPICK_ACCESS_TOKEN=' ${APP_ROOT}/.env"
+if ! sudo grep -q '^LLM_API_KEY=.\+' "${APP_ROOT}/.env"; then
+  echo "   [提示] 还没有配置大模型：编辑 ${APP_ROOT}/.env 填写 LLM_API_KEY（Gemini Key），并确认 LLM_API_BASE_URL / LLM_MODEL，然后重新运行本脚本。"
+fi
 echo "   查看容器状态：  docker ps --filter name=cavno-shopping"
