@@ -44,7 +44,7 @@ API Key 保存在服务器数据库里，页面上只显示末四位。AI 严选
 调研页的“运行日志”会逐条显示每一步调用了哪个 CLI、用了多久、几轮、失败原因（含 CLI 的 stderr，例如被拒绝的工具）。服务器端：
 `sudo docker logs -f cavno-shopping-api`（后端）和 `sudo journalctl -u purepick-ai-runner -f`（宿主机 runner，每次调用的用时、退出码、stderr）。
 
-agy 在无界面模式下会拒绝需要确认的工具。PurePick 第一次调用 agy 时，会在 rr 的 `~/.gemini/antigravity-cli/settings.json` 的 `permissions.allow` 里加上 `read_url(*)`（允许读网页），其他设置和规则不动。
+agy 在无界面模式下会拒绝需要确认的工具。PurePick 调用 agy 时，会在 rr 的 `~/.gemini/antigravity-cli/settings.json` 的 `permissions.allow` 里加上 `read_url(*)` 和 AI 设置里“Antigravity 可以执行的命令”（默认 `command(curl)`、`command(wget)`），其他设置和规则不动。也可以在 AI 设置里勾选完全放开权限（`--dangerously-skip-permissions`），但不推荐：网页内容可能诱导它在服务器上执行任意命令。
 
 ## 检查
 

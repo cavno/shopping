@@ -38,9 +38,17 @@ AGY_SETTINGS = "~/.gemini/antigravity-cli/settings.json"
 # Headless agy soft-denies anything that would ask for approval. Reading web pages is what
 # research needs; nothing else is granted. Existing settings and rules are kept.
 AGY_ALLOW = ("read_url(*)",)
+# Commands agy may run headless to fetch pages (it soft-denies anything else). Narrow on purpose:
+# web pages can carry injected instructions, and these only download.
+AGY_DEFAULT_COMMANDS = ("curl", "wget")
 
 
-def ensure_agy_permissions() -> None:
+def agy_rules(commands: tuple[str, ...] | list[str] = AGY_DEFAULT_COMMANDS) -> list[str]:
+    cmds = [c.strip() for c in commands if c and c.strip() and all(ch.isalnum() or ch in "-_./" for ch in c.strip())]
+    return list(AGY_ALLOW) + [f"command({c})" for c in cmds]
+
+
+def ensure_agy_permissions(rules: list[str] | None = None) -> None:
     path = Path(os.path.expanduser(AGY_SETTINGS))
     try:
         conf = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -48,7 +56,7 @@ def ensure_agy_permissions() -> None:
             return
         perms = conf.setdefault("permissions", {})
         allow = perms.setdefault("allow", [])
-        missing = [r for r in AGY_ALLOW if r not in allow]
+        missing = [r for r in (rules if rules is not None else agy_rules()) if r not in allow]
         if not missing:
             return
         allow.extend(missing)
@@ -84,7 +92,7 @@ def resolve(name: str, exe: str = "") -> str | None:
 
 
 def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", timeout: float = 600.0,
-            exe: str = "") -> str:
+            exe: str = "", agy_commands: list[str] | None = None, agy_skip_permissions: bool = False) -> str:
     """Run one headless CLI call and return the model's final text."""
     _local.info = {"cli": name, "web": web}
     path = resolve(name, exe)
@@ -124,13 +132,16 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 raise CLIError("codex 没有输出结果")
             return last.read_text(encoding="utf-8")
         if name == "agy":
-            ensure_agy_permissions()
+            ensure_agy_permissions(agy_rules(AGY_DEFAULT_COMMANDS if agy_commands is None else agy_commands))
             prompt = f"{system}\n\n---\n\n{user}"
             if len(prompt.encode("utf-8")) > _MAX_ARG:
                 # Too long for one argument: hand the agent a file to read instead.
                 (Path(tmp) / "task.md").write_text(prompt, encoding="utf-8")
                 prompt = f"阅读当前目录下的 task.md 并严格按其中要求完成任务。{JSON_RULE}"
             cmd = [path, "-p", prompt, "--output-format", "json", "--sandbox"]
+            if agy_skip_permissions:
+                # explicit opt-in from the AI settings dialog: approves every tool, shell included
+                cmd.append("--dangerously-skip-permissions")
             if model:
                 cmd += ["--model", model]
             p = _run_full(cmd, None, tmp, env, timeout)

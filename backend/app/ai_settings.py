@@ -22,6 +22,9 @@ def defaults() -> dict:
         },
         "cli_timeout": int(settings.ai_cli_timeout_seconds),
         "runner_socket": settings.ai_runner_socket,
+        # what headless agy may do: run these commands (to fetch pages), or everything (opt-in)
+        "agy_commands": "curl,wget",
+        "agy_skip_permissions": False,
         "api": {
             "provider": "custom",
             "base_url": settings.llm_api_base_url,
@@ -68,6 +71,10 @@ def _clean(patch: dict) -> dict:
             out[k] = int(min(max(patch[k], lo), hi))
     if isinstance(patch.get("runner_socket"), str):
         out["runner_socket"] = patch["runner_socket"].strip()[:300]
+    if isinstance(patch.get("agy_commands"), str):
+        out["agy_commands"] = ",".join(c.strip() for c in patch["agy_commands"].replace("，", ",").split(",") if c.strip())[:300]
+    if isinstance(patch.get("agy_skip_permissions"), bool):
+        out["agy_skip_permissions"] = patch["agy_skip_permissions"]
     if isinstance(patch.get("api"), dict):
         a = patch["api"]
         api = {k: str(a[k]).strip()[:500] for k in ("provider", "base_url", "model") if k in a}

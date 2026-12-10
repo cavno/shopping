@@ -59,7 +59,9 @@ def main() -> None:
                     return self._send(400, {"error": f"宿主机上找不到 {exe or name}"})
                 sys.stderr.write(f"ai-runner: run {name} web={bool(req.get('web'))} prompt={len(req['user'])} chars\n")
                 text = run_cli(name, req["system"], req["user"], web=bool(req.get("web")),
-                               model=str(req.get("model") or ""), timeout=float(req.get("timeout") or 900), exe=exe)
+                               model=str(req.get("model") or ""), timeout=float(req.get("timeout") or 900), exe=exe,
+                               agy_commands=req.get("agy_commands"),
+                               agy_skip_permissions=bool(req.get("agy_skip_permissions")))
                 info = last_info()
                 sys.stderr.write(f"ai-runner: done {name} {info}\n")
                 self._send(200, {"text": text, "info": info})

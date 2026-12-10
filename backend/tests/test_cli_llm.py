@@ -198,3 +198,24 @@ print(json.dumps({"is_error": False, "result": "好的，结果如下：品牌�
     text = "\n".join(lines)
     assert "agy 失败" in text and "soft-denied" in text and "4 轮" in text
     assert "claude 返回的不是 JSON" in text and "claude 整理完成" in text
+
+
+def test_agy_gets_narrow_command_rules_and_optional_skip(bindir, tmp_path):
+    import json as _json
+
+    log = tmp_path / "argv.json"
+    _exe(bindir, "agy", f"""
+import json, sys
+json.dump(sys.argv[1:], open({str(log)!r}, "w"))
+print(json.dumps({{"status": "SUCCESS", "response": '{{"ok": 1}}'}}))
+""")
+    cfg = llm.LLMConfig(cli_order=["agy"], agy_commands=["curl", "rm -rf /", "wget"])
+    assert llm.chat_json(cfg, "S", "U", web=True) == {"ok": 1}
+    settings_file = tmp_path / "home" / ".gemini" / "antigravity-cli" / "settings.json"
+    allow = _json.loads(settings_file.read_text())["permissions"]["allow"]
+    assert allow == ["read_url(*)", "command(curl)", "command(wget)"]  # junk entry dropped
+    assert "--dangerously-skip-permissions" not in _json.loads(log.read_text())
+
+    cfg.agy_skip_permissions = True
+    llm.chat_json(cfg, "S", "U")
+    assert "--dangerously-skip-permissions" in _json.loads(log.read_text())
