@@ -2,6 +2,8 @@
 # One-time Antigravity CLI sign-in on the VPS (run as rr over SSH, not with sudo).
 # agy prints a sign-in link: open it in your own browser, sign in, paste the code back here.
 set -euo pipefail
+# the official installer puts agy in ~/.local/bin, which a systemd user service does not have on PATH
+export PATH="${HOME}/.local/bin:${PATH}"
 PASS_FILE="${HOME}/.config/purepick/keyring-pass"
 if [ ! -f "${PASS_FILE}" ]; then
   mkdir -p "$(dirname "${PASS_FILE}")"
