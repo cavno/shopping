@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, BrandLine, Candidate, Report, Research } from "@/lib/api";
+import { AISettingsButton } from "./AISettings";
 
 const CONF: Record<string, string> = { high: "证据充分", medium: "证据一般", low: "证据较弱" };
 
@@ -124,7 +125,7 @@ export function ResearchView({ id }: { id: number }) {
 
   return (
     <main className="wrap">
-      <p className="small"><Link href="/">← 首页</Link></p>
+      <div className="row small" style={{ justifyContent: "space-between" }}><Link href="/">← 首页</Link><AISettingsButton /></div>
       <h1>{d.definition?.name || r.category}</h1>
       <div className="muted small">
         {r.status === "done" ? `调研于 ${r.updated_at.slice(0, 10)}` : r.status_detail}
@@ -139,7 +140,9 @@ export function ResearchView({ id }: { id: number }) {
           return <li key={i} className={s.done ? "done" : current ? "current" : ""}>{s.name}</li>;
         })}
       </ol>
-      {r.status === "failed" && <p className="status failed">{r.status_detail}</p>}
+      {r.status === "failed" && (
+        <p className="status failed">{r.status_detail}<br />可以先在 <AISettingsButton label="AI 设置" /> 里点“测试连接”，确认可用后再点“继续调研”。</p>
+      )}
 
       {conclusion && (
         <section className="card conclusion">

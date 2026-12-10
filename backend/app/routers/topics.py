@@ -16,13 +16,15 @@ router = APIRouter(prefix="/api/v1", tags=["topics"])
 
 @router.get("/config")
 def config_info() -> dict:
-    from app.denoise.llm import LLMConfig, available_clis
+    from app.denoise.llm import LLMConfig, LLMError, available_clis
 
-    cfg = LLMConfig.from_env() if settings.ai_backend != "api" or settings.llm_api_key else None
-    clis = available_clis(cfg.cli_order) if cfg and cfg.backend == "cli" else []
-    return {"ai_backend": settings.ai_backend, "clis": clis,
-            "llm_configured": bool(clis) if settings.ai_backend != "api" else bool(settings.llm_api_key),
-            "llm_model": cfg.label if cfg else ""}
+    try:
+        cfg = LLMConfig.from_env()
+    except LLMError as e:
+        return {"ai_backend": "api", "clis": [], "llm_configured": False, "llm_model": "", "detail": str(e)}
+    clis = available_clis(cfg) if cfg.backend == "cli" else []
+    return {"ai_backend": cfg.backend, "clis": clis,
+            "llm_configured": bool(clis) if cfg.backend == "cli" else True, "llm_model": cfg.label}
 
 
 @router.get("/topics")

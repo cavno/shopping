@@ -110,3 +110,30 @@ table.models th { color: var(--muted); font-weight: 500; }
   table.models { display: block; overflow-x: auto; }
   .list-row { flex-wrap: wrap; }
 }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.3); z-index: 100030; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px; overflow-y: auto; }
+.modal { background: var(--card); border-radius: 14px; width: min(760px, 100%); padding: 18px 22px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; }
+.modal-head h2 { margin: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin: 12px 0 4px; }
+.seg button { border: none; border-radius: 0; background: #fff; color: var(--fg); padding: 7px 16px; }
+.seg button.on { background: var(--accent); color: #fff; }
+button.secondary { background: #fff; color: var(--accent); }
+.form-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.form-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; }
+.form-table td { padding: 4px 6px; vertical-align: middle; }
+.form-table input:not([type=checkbox]) { min-width: 0; width: 100%; }
+.form-table tr.off td { color: var(--muted); }
+.form-table .nowrap button { margin: 0 4px; }
+.nowrap { white-space: nowrap; }
+.field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 14px; color: var(--muted); }
+.field input, .field select { color: var(--fg); font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.field .link { align-self: flex-start; }
+.test-results { list-style: none; padding: 0; font-size: 14px; }
+.test-results .good { color: var(--good); }
+.dialog-actions { margin-top: 14px; }
+.top-actions { display: flex; justify-content: flex-end; }
+@media (max-width: 700px) {
+  .form-table thead { display: none; }
+  .form-table tr { display: grid; grid-template-columns: auto 1fr auto; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .form-table td:nth-child(3), .form-table td:nth-child(4) { grid-column: 1 / -1; }
+}

@@ -19,6 +19,7 @@ def bindir(tmp_path, monkeypatch):
     d = tmp_path / "bin"
     d.mkdir()
     monkeypatch.setenv("PATH", f"{d}{os.pathsep}/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))  # no ~/.local/bin fallback from the real machine
     return d
 
 
@@ -51,7 +52,7 @@ open(out, "w").write('{"via": "codex"}')
 
 
 def test_no_cli_installed(bindir):
-    with pytest.raises(llm.LLMError, match="没有可用的 AI CLI：claude：未安装"):
+    with pytest.raises(llm.LLMError, match="没有可用的 AI CLI：claude：找不到 claude"):
         llm.chat_json(llm.LLMConfig(cli_order=["claude"]), "S", "U")
 
 
@@ -78,26 +79,32 @@ print(json.dumps({"result": '{"host": true}'}))
             if os.path.exists(sock):
                 break
             time.sleep(0.1)
-        from app.config import settings
-        monkeypatch.setattr(settings, "ai_runner_socket", sock)
-        cfg = llm.LLMConfig(cli_order=["agy", "claude"])
-        assert llm.available_clis(cfg.cli_order) == ["agy"]
+        cfg = llm.LLMConfig(cli_order=["agy", "claude"], runner_socket=sock)
+        assert llm.available_clis(cfg) == ["agy"]
         assert llm.chat_json(cfg, "S", "U", web=True) == {"host": True}
     finally:
         p.terminate()
 
 
 def test_errors_name_every_cli_and_unreachable_runner(bindir, tmp_path, monkeypatch):
-    from app.config import settings
-
     _exe(bindir, "claude", """
 import json, sys
 print(json.dumps({"is_error": True, "result": "Invalid API key · Please run /login", "usage": {"x": 1}}))
 sys.exit(1)
 """)
-    monkeypatch.setattr(settings, "ai_runner_socket", str(tmp_path / "missing.sock"))
     with pytest.raises(llm.LLMError) as e:
-        llm.chat_json(llm.LLMConfig(cli_order=["agy", "claude"]), "S", "U")
+        llm.chat_json(llm.LLMConfig(cli_order=["agy", "claude"], runner_socket=str(tmp_path / "missing.sock")), "S", "U")
     msg = str(e.value)
-    assert "agy：连不上宿主机 AI runner" in msg
+    assert "agy：本机找不到 agy，也连不上宿主机 AI runner" in msg
     assert "claude：Invalid API key" in msg and "usage" not in msg
+
+
+def test_configured_path_must_be_named_after_the_cli(bindir, tmp_path):
+    other = tmp_path / "opt"
+    other.mkdir()
+    _exe(other, "agy", "import json\nprint(json.dumps({'result': json.dumps({'p': 1})}))\n")
+    _exe(other, "evil", "print('x')\n")
+    good = llm.LLMConfig(cli_order=["agy"], cli_paths={"agy": str(other / "agy")})
+    assert llm.chat_json(good, "S", "U") == {"p": 1}
+    bad = llm.LLMConfig(cli_order=["agy"], cli_paths={"agy": str(other / "evil")})
+    assert llm.available_clis(bad) == []

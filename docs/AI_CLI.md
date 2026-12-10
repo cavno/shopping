@@ -33,6 +33,12 @@ sudo docker exec -it cavno-shopping-api codex login --device-auth
 ```
 按提示在浏览器打开链接并输入设备码（需先在 ChatGPT 账号安全设置中允许设备码登录）。
 
+## 在网站上设置
+
+网站右上角“⚙ AI 设置”可以直接改：用 CLI 还是 API 接口、CLI 的启用和顺序、每个 CLI 的路径和模型、超时、宿主机 runner 套接字；API 接口可选服务商（Gemini、DeepSeek、通义千问、智谱、Kimi、OpenAI、OpenRouter 或自定义），填接口地址、Key 和模型。
+“测试连接”会用表单里的设置（不保存）给每个 CLI 发一条测试请求，并逐个显示结果。保存后立即生效，覆盖 `.env` 里的默认值；“恢复默认”回到 `.env`。
+API Key 保存在服务器数据库里，页面上只显示末四位。AI 严选需要联网检索，只能用 CLI；API 方式只用于评论去噪和总结。
+
 ## 检查
 
 ```bash
