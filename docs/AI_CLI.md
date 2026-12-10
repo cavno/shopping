@@ -12,7 +12,7 @@ Antigravity CLI 把登录凭据存在系统钥匙串里，Docker 容器里存不
 
 一次性设置（以 rr 身份 SSH 登录 VPS，不要用 sudo）：
 
-1. 按 [Antigravity 官方说明](https://antigravity.google/docs/getting-started?tab=cli#download-and-install) 安装 CLI，确认 `agy --version` 能运行。
+1. 安装 CLI：`curl -fsSL https://antigravity.google/cli/install.sh | bash`，然后 `export PATH="$HOME/.local/bin:$PATH"; agy --version` 确认能运行（[官方说明](https://antigravity.google/docs/getting-started?tab=cli#download-and-install)）。
 2. 运行 `/srv/cavno/shopping/src/deploy/ai-runner/agy-login.sh`。它会显示一个登录链接：在你自己电脑的浏览器里打开、登录，把显示的代码粘回终端。登录后输入 `/quit`，脚本会再做一次无界面测试。
 3. 重新运行部署脚本，它会启用 `purepick-ai-runner` 用户服务。
 
