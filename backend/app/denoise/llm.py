@@ -33,6 +33,8 @@ class LLMConfig:
     cli_models: dict[str, str] = field(default_factory=dict)
     cli_paths: dict[str, str] = field(default_factory=dict)
     runner_socket: str = ""
+    agy_commands: list[str] = field(default_factory=lambda: ["curl", "wget"])
+    agy_skip_permissions: bool = False
     base_url: str = GEMINI_OPENAI_BASE
     api_key: str = ""
     model: str = ""
@@ -62,6 +64,8 @@ class LLMConfig:
             cli_models={n: c.get("model", "") for n, c in cli.items() if c.get("model")},
             cli_paths={n: c.get("path", "") for n, c in cli.items() if c.get("path")},
             runner_socket=conf.get("runner_socket") or "",
+            agy_commands=[c.strip() for c in str(conf.get("agy_commands") or "").split(",") if c.strip()],
+            agy_skip_permissions=bool(conf.get("agy_skip_permissions")),
             timeout=float(conf.get("cli_timeout") or 900),
         )
 
@@ -126,7 +130,8 @@ def _call_host(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) 
         cfg,
         "POST",
         "/run",
-        {"name": name, "exe": exe, "system": system, "user": user, "web": web, "model": model, "timeout": cfg.timeout},
+        {"name": name, "exe": exe, "system": system, "user": user, "web": web, "model": model, "timeout": cfg.timeout,
+         "agy_commands": cfg.agy_commands, "agy_skip_permissions": cfg.agy_skip_permissions},
         timeout=cfg.timeout + 30,
     )
     _host_info.last = out.get("info") or {}
@@ -146,7 +151,8 @@ def _call_one_with_source(cfg: LLMConfig, name: str, system: str, user: str, *, 
     if cfg.runner_socket and not _local(cfg, name):
         return _call_host(cfg, name, system, user, web=web), "宿主机"
     try:
-        return run_cli(name, system, user, web=web, model=model, timeout=cfg.timeout, exe=exe), "本机"
+        return run_cli(name, system, user, web=web, model=model, timeout=cfg.timeout, exe=exe,
+                       agy_commands=cfg.agy_commands, agy_skip_permissions=cfg.agy_skip_permissions), "本机"
     except CLIError as e:
         # Container bundles codex/claude, which may not be signed in inside the container
         # while the host user (rr) already signed in. Fall back to the host runner seamlessly.

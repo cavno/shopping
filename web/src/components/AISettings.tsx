@@ -10,6 +10,8 @@ type Conf = {
   cli: Record<CliName, { path: string; model: string }>;
   cli_timeout: number;
   runner_socket: string;
+  agy_commands: string;
+  agy_skip_permissions: boolean;
   api: { provider: string; base_url: string; model: string; timeout: number; api_key_set: boolean; api_key_hint: string };
 };
 type Result = { name: string; ok: boolean; detail: string };
@@ -178,6 +180,13 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
             </label>
             <label className="field">宿主机 AI runner 套接字（容器内路径，留空表示不用宿主机）
               <input value={conf.runner_socket} onChange={(e) => set({ runner_socket: e.target.value })} placeholder="/run/ai-runner/runner.sock" />
+            </label>
+            <label className="field">Antigravity 可以执行的命令（逗号分隔；无界面模式下其他命令一律拒绝）
+              <input value={conf.agy_commands ?? ""} onChange={(e) => set({ agy_commands: e.target.value })} placeholder="curl,wget" />
+            </label>
+            <label className="inline small">
+              <input type="checkbox" checked={!!conf.agy_skip_permissions} onChange={(e) => set({ agy_skip_permissions: e.target.checked })} />
+              {" "}完全放开 Antigravity 的权限（--dangerously-skip-permissions）。不推荐：网页里的恶意内容可能让它在服务器上以 rr 身份执行任意命令。
             </label>
           </details>
         </>
