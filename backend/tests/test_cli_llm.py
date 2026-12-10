@@ -108,3 +108,57 @@ def test_configured_path_must_be_named_after_the_cli(bindir, tmp_path):
     assert llm.chat_json(good, "S", "U") == {"p": 1}
     bad = llm.LLMConfig(cli_order=["agy"], cli_paths={"agy": str(other / "evil")})
     assert llm.available_clis(bad) == []
+
+
+def test_agy_retries_without_sandbox_when_flag_unsupported(bindir):
+    _exe(bindir, "agy", """
+import sys, json
+if "--sandbox" in sys.argv:
+    print("error: unknown option '--sandbox'", file=sys.stderr)
+    sys.exit(2)
+print(json.dumps({"response": '{"ok": true, "mode": "no-sandbox"}'}))
+""")
+    cfg = llm.LLMConfig(cli_order=["agy"])
+    assert llm.chat_json(cfg, "S", "U") == {"ok": True, "mode": "no-sandbox"}
+
+
+def test_local_unauth_codex_falls_back_to_host_runner(bindir, tmp_path):
+    """When container-bundled codex returns 401 Unauthorized, fall back to host runner's signed-in codex."""
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    _exe(bindir, "codex", """
+import sys
+print("ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header", file=sys.stderr)
+sys.exit(1)
+""")
+    hostbin = tmp_path / "hostbin"
+    hostbin.mkdir()
+    _exe(hostbin, "codex", """
+import sys
+args = sys.argv[1:]
+out = args[args.index("-o") + 1]
+sys.stdin.read()
+open(out, "w").write('{"ok": true, "from": "host-codex"}')
+""")
+    sock = str(tmp_path / "r.sock")
+    runner = Path(__file__).resolve().parents[2] / "deploy" / "ai-runner" / "runner.py"
+    env = {**os.environ, "PATH": f"{hostbin}{os.pathsep}/usr/bin:/bin"}
+    p = subprocess.Popen(
+        [sys.executable, str(runner), "--socket", sock, "--src", str(Path(__file__).resolve().parents[1])],
+        env=env,
+    )
+    try:
+        for _ in range(50):
+            if os.path.exists(sock):
+                break
+            time.sleep(0.1)
+        cfg = llm.LLMConfig(cli_order=["codex"], runner_socket=sock)
+        assert llm.chat_json(cfg, "S", "U") == {"ok": True, "from": "host-codex"}
+        probe_res = llm.probe(cfg)
+        assert probe_res == [{"name": "codex", "ok": True, "detail": "宿主机可用"}]
+    finally:
+        p.terminate()
+

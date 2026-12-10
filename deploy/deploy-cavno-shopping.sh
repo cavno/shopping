@@ -77,7 +77,14 @@ if sudo test -f /home/rr/.config/systemd/user/purepick-ai-runner.service; then
 fi
 sudo cp "${APP_ROOT}/src/deploy/ai-runner/purepick-ai-runner.service" /etc/systemd/system/purepick-ai-runner.service
 sudo systemctl daemon-reload
-if sudo test -f /home/rr/.config/purepick/keyring-pass; then
+HOST_HAS_CLI=0
+for c in agy codex claude; do
+  if sudo -u rr bash -lc "export PATH=\"\$HOME/.local/bin:/usr/local/bin:\$PATH\"; command -v ${c} >/dev/null 2>&1"; then
+    HOST_HAS_CLI=1
+    break
+  fi
+done
+if sudo test -f /home/rr/.config/purepick/keyring-pass || [ "${HOST_HAS_CLI}" -eq 1 ]; then
   sudo systemctl enable purepick-ai-runner >/dev/null 2>&1
   sudo systemctl restart purepick-ai-runner
   sleep 3
@@ -88,7 +95,7 @@ if sudo test -f /home/rr/.config/purepick/keyring-pass; then
     sudo journalctl -u purepick-ai-runner -n 20 --no-pager -o cat >&2 || true
   fi
 else
-  echo "    [提示] Antigravity 还没登录：以 rr 身份 SSH 登录后运行 bash ${APP_ROOT}/src/deploy/ai-runner/agy-login.sh，再重新运行本脚本。"
+  echo "    [提示] 宿主机 rr 用户尚未安装 agy / codex / claude，跳过 purepick-ai-runner；见 ${APP_ROOT}/src/docs/AI_CLI.md。"
 fi
 
 echo "==> [4/7] 在纯净仓库外构建并启动 Docker 容器（接入 net_cavno，零宿主机端口暴露）"

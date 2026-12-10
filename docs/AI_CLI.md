@@ -14,7 +14,7 @@ Antigravity CLI 把登录凭据存在系统钥匙串里，Docker 容器里存不
 
 1. 安装 CLI：`curl -fsSL https://antigravity.google/cli/install.sh | bash`，然后 `export PATH="$HOME/.local/bin:$PATH"; agy --version` 确认能运行（[官方说明](https://antigravity.google/docs/getting-started?tab=cli#download-and-install)）。
 2. 运行 `/srv/cavno/shopping/src/deploy/ai-runner/agy-login.sh`。它会显示一个登录链接：在你自己电脑的浏览器里打开、登录，把显示的代码粘回终端。登录后输入 `/quit`，脚本会再做一次无界面测试。
-3. 重新运行部署脚本，它会启用 `purepick-ai-runner` 系统服务（以 rr 身份运行）。排查：`sudo systemctl status purepick-ai-runner`、`sudo journalctl -u purepick-ai-runner -n 50`。
+3. 重新运行部署脚本，它会自动启用 `purepick-ai-runner` 系统服务（以 `rr` 身份运行）。若宿主机 `rr` 用户已经直接登录过 `agy` 或 `codex`（无需 `keyring-pass`），部署脚本同样会自动启动 `purepick-ai-runner`，后端也会在容器内 `codex`/`claude` 未登录时自动回退到宿主机版本。排查：`sudo systemctl status purepick-ai-runner`、`sudo journalctl -u purepick-ai-runner -n 50`。
 
 注意：Google 尚未明确表态“在远程服务器上用个人订阅跑 Antigravity CLI”是否允许；它的无界面模式也有过卡住不返回的问题。PurePick 对每次调用设了超时，失败时会自动换下一个 CLI。
 

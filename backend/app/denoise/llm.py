@@ -86,13 +86,17 @@ def _local(cfg: LLMConfig, name: str) -> bool:
     return bool(resolve(name, cfg.cli_paths.get(name, "")))
 
 
+def _host_clis(cfg: LLMConfig) -> set[str]:
+    if not cfg.runner_socket:
+        return set()
+    try:
+        return set(_runner_call(cfg, "POST", "/clis", {"paths": cfg.cli_paths}).get("clis", []))
+    except (httpx.HTTPError, CLIError, ValueError, OSError):
+        return set()
+
+
 def available_clis(cfg: LLMConfig) -> list[str]:
-    have: set[str] = set()
-    if cfg.runner_socket:
-        try:
-            have = set(_runner_call(cfg, "POST", "/clis", {"paths": cfg.cli_paths}).get("clis", []))
-        except (httpx.HTTPError, CLIError, ValueError, OSError):
-            have = set()
+    have = _host_clis(cfg)
     return [c for c in cfg.cli_order if c in have or _local(cfg, c)]
 
 
@@ -108,13 +112,37 @@ def chat_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retr
 
 # ---------------------------------------------------------------- CLI backend
 
-def _call_one(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) -> str:
+def _call_host(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) -> str:
+    model, exe = cfg.cli_models.get(name, ""), cfg.cli_paths.get(name, "")
+    out = _runner_call(
+        cfg,
+        "POST",
+        "/run",
+        {"name": name, "exe": exe, "system": system, "user": user, "web": web, "model": model, "timeout": cfg.timeout},
+        timeout=cfg.timeout + 30,
+    )
+    return out["text"]
+
+
+def _call_one_with_source(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) -> tuple[str, str]:
     model, exe = cfg.cli_models.get(name, ""), cfg.cli_paths.get(name, "")
     if cfg.runner_socket and not _local(cfg, name):
-        out = _runner_call(cfg, "POST", "/run", {"name": name, "exe": exe, "system": system, "user": user, "web": web,
-                                                 "model": model, "timeout": cfg.timeout}, timeout=cfg.timeout + 30)
-        return out["text"]
-    return run_cli(name, system, user, web=web, model=model, timeout=cfg.timeout, exe=exe)
+        return _call_host(cfg, name, system, user, web=web), "宿主机"
+    try:
+        return run_cli(name, system, user, web=web, model=model, timeout=cfg.timeout, exe=exe), "本机"
+    except CLIError as e:
+        # Container bundles codex/claude, which may not be signed in inside the container
+        # while the host user (rr) already signed in. Fall back to the host runner seamlessly.
+        if cfg.runner_socket and _is_auth_error(str(e)) and name in _host_clis(cfg):
+            try:
+                return _call_host(cfg, name, system, user, web=web), "宿主机"
+            except Exception as host_err:  # noqa: BLE001
+                raise CLIError(f"本机未登录，宿主机：{str(host_err)[:220]}") from None
+        raise
+
+
+def _call_one(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) -> str:
+    return _call_one_with_source(cfg, name, system, user, web=web)[0]
 
 
 def cli_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retries: int = 3) -> dict:
@@ -209,11 +237,14 @@ def probe(cfg: LLMConfig) -> list[dict]:
         if name not in have:
             out.append({"name": name, "ok": False, "detail": _missing_reason(cfg, name)})
             continue
-        where = "本机" if _local(cfg, name) else "宿主机"
+        default_where = "本机" if _local(cfg, name) else "宿主机"
         try:
             one = LLMConfig(**{**cfg.__dict__, "timeout": min(cfg.timeout, 180.0)})
-            ok = _loads_lenient(_call_one(one, name, sys_prompt, user, web=False)).get("ok") is True
+            text, where = _call_one_with_source(one, name, sys_prompt, user, web=False)
+            ok = _loads_lenient(text).get("ok") is True
             out.append({"name": name, "ok": ok, "detail": f"{where}可用" if ok else f"{where}：返回内容不对"})
         except Exception as e:  # noqa: BLE001
-            out.append({"name": name, "ok": False, "detail": f"{where}：{str(e)[:300]}"})
+            msg = str(e)[:300]
+            detail = msg if msg.startswith("本机未登录，宿主机：") else f"{default_where}：{msg}"
+            out.append({"name": name, "ok": False, "detail": detail})
     return out

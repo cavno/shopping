@@ -84,21 +84,45 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
             cmd = [path, "-p", prompt, "--output-format", "json", "--sandbox"]
             if model:
                 cmd += ["--model", model]
-            out = _run(cmd, None, tmp, env, timeout)
+            try:
+                out = _run(cmd, None, tmp, env, timeout)
+            except CLIError as e:
+                err_low = str(e).lower()
+                if "--sandbox" in cmd and any(
+                    k in err_low for k in ("unknown option", "unknown flag", "unrecognized", "unexpected argument")
+                ):
+                    out = _run([a for a in cmd if a != "--sandbox"], None, tmp, env, timeout)
+                else:
+                    raise
             try:
                 env_json = json.loads(out)
             except ValueError:
                 return out
-            for k in ("result", "response", "text", "output", "content"):
-                if isinstance(env_json.get(k), str):
-                    return env_json[k]
+            if isinstance(env_json, dict):
+                sources = [env_json]
+                if isinstance(env_json.get("result"), dict):
+                    sources.append(env_json["result"])
+                for src in sources:
+                    if src.get("error"):
+                        err = src["error"]
+                        msg = err.get("message") if isinstance(err, dict) else str(err)
+                        raise CLIError(str(msg or "agy 调用出错")[:500])
+                    if isinstance(src.get("structured_output"), dict):
+                        return json.dumps(src["structured_output"], ensure_ascii=False)
+                    for k in ("result", "response", "text", "output", "content"):
+                        if isinstance(src.get(k), str):
+                            return src[k]
             return out
     raise CLIError(f"未知 CLI：{name}")
 
 
 def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float, check: bool = True) -> str:
-    p = subprocess.run(cmd, input=stdin, cwd=cwd, env=env, capture_output=True, text=True,
-                       encoding="utf-8", timeout=timeout)
+    kwargs: dict = dict(cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
+    if stdin is None:
+        kwargs["stdin"] = subprocess.DEVNULL
+    else:
+        kwargs["input"] = stdin
+    p = subprocess.run(cmd, **kwargs)
     if p.returncode != 0 and not (check is False and p.stdout.strip()):
         raise CLIError(f"退出码 {p.returncode}：{(p.stderr or p.stdout).strip()[-500:]}")
     return p.stdout
