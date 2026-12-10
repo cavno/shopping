@@ -1,11 +1,17 @@
-# systemd user service for rr:  ~/.config/systemd/user/purepick-ai-runner.service
+# System service, runs as rr (whose keyring holds the Antigravity sign-in):
+#   /etc/systemd/system/purepick-ai-runner.service
 [Unit]
 Description=PurePick AI runner (Antigravity CLI on the host)
+After=network-online.target
 
 [Service]
-ExecStart=/srv/cavno/shopping/src/deploy/ai-runner/run.sh
+User=rr
+Group=rr
+Environment=HOME=/home/rr
+Environment=APP_ROOT=/srv/cavno/shopping
+ExecStart=/bin/bash /srv/cavno/shopping/src/deploy/ai-runner/run.sh
 Restart=always
 RestartSec=10
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

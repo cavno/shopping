@@ -68,18 +68,27 @@ fi
 
 # Host-side AI runner for Antigravity CLI (its sign-in lives in the host keyring)
 if ! command -v gnome-keyring-daemon >/dev/null || ! command -v dbus-run-session >/dev/null; then
-  sudo apt-get install -y --no-install-recommends gnome-keyring dbus libsecret-1-0 >/dev/null
+  sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends gnome-keyring dbus libsecret-1-0 >/dev/null
 fi
-sudo -u rr mkdir -p /home/rr/.config/systemd/user
-sudo cp "${APP_ROOT}/src/deploy/ai-runner/purepick-ai-runner.service" /home/rr/.config/systemd/user/
-sudo chown rr:rr /home/rr/.config/systemd/user/purepick-ai-runner.service
-sudo loginctl enable-linger rr
+# earlier versions installed a per-user unit; replace it with a system unit that runs as rr
+if sudo test -f /home/rr/.config/systemd/user/purepick-ai-runner.service; then
+  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user disable --now purepick-ai-runner 2>/dev/null || true
+  sudo rm -f /home/rr/.config/systemd/user/purepick-ai-runner.service
+fi
+sudo cp "${APP_ROOT}/src/deploy/ai-runner/purepick-ai-runner.service" /etc/systemd/system/purepick-ai-runner.service
+sudo systemctl daemon-reload
 if sudo test -f /home/rr/.config/purepick/keyring-pass; then
-  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user daemon-reload
-  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user enable --now purepick-ai-runner
-  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user restart purepick-ai-runner
+  sudo systemctl enable purepick-ai-runner >/dev/null 2>&1
+  sudo systemctl restart purepick-ai-runner
+  sleep 3
+  if sudo test -S "${APP_ROOT}/ai-runner/runner.sock"; then
+    echo "    [OK] 宿主机 AI runner 已启动：$(sudo journalctl -u purepick-ai-runner -n 1 --no-pager -o cat)"
+  else
+    echo "    [WARN] 宿主机 AI runner 没有启动，最近日志：" >&2
+    sudo journalctl -u purepick-ai-runner -n 20 --no-pager -o cat >&2 || true
+  fi
 else
-  echo "    [提示] Antigravity 还没登录：以 rr 身份 SSH 登录后运行 ${APP_ROOT}/src/deploy/ai-runner/agy-login.sh，再重新运行本脚本。"
+  echo "    [提示] Antigravity 还没登录：以 rr 身份 SSH 登录后运行 bash ${APP_ROOT}/src/deploy/ai-runner/agy-login.sh，再重新运行本脚本。"
 fi
 
 echo "==> [4/7] 在纯净仓库外构建并启动 Docker 容器（接入 net_cavno，零宿主机端口暴露）"
