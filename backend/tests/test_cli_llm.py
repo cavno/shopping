@@ -253,3 +253,69 @@ def test_agy_stream_reply_text():
     assert text == '{"a": 1}' and status == "SUCCESS" and turns == 3 and not error
     # the single-envelope json format still works
     assert parse_agy_output('{"status":"SUCCESS","response":"{\\"b\\":2}"}')[0] == '{"b":2}'
+
+
+def test_parse_agy_models_output():
+    from app.ai_cli import parse_agy_models_output
+
+    tabular = (
+        "\x1b[1mSLUG\tNAME\x1b[0m\n"
+        "gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n"
+        "gemini-4-neon-high\tGemini 4 Neon (High)\n"
+        "- claude-opus-5-5-high  Claude Opus 5.5\n"
+        "gemini-4-neon-high\tDuplicate\n"
+    )
+    assert parse_agy_models_output(tabular) == [
+        "gemini-4-neon-xhigh",
+        "gemini-4-neon-high",
+        "claude-opus-5-5-high",
+    ]
+    assert parse_agy_models_output('{"models":[{"slug":"gemini-4-carbon-high"},{"id":"gemini-pro-orchestrator"}]}') == [
+        "gemini-4-carbon-high",
+        "gemini-pro-orchestrator",
+    ]
+
+
+def test_agy_models_host_runner_and_fallback(bindir, tmp_path):
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    from app.ai_cli import AGY_DEFAULT_MODELS, clear_agy_models_cache
+
+    clear_agy_models_cache()
+    # Without local agy or runner, falls back to the complete built-in feasible list
+    models, src = llm.agy_models(llm.LLMConfig(cli_order=["agy"]))
+    assert src == "fallback" and len(models) == len(AGY_DEFAULT_MODELS)
+    assert "gemini-4-neon-high" in models and "gemini-pro-orchestrator-neon" in models
+
+    # With host runner serving `agy models`, returns the live list
+    hostbin = tmp_path / "hostbin"
+    hostbin.mkdir()
+    _exe(hostbin, "agy", """
+import sys
+if len(sys.argv) > 1 and sys.argv[1] == "models":
+    print("gemini-4-neon-xhigh\\tGemini 4 Neon (XHigh)")
+    print("gemini-4-neon-high\\tGemini 4 Neon (High)")
+    print("claude-sonnet-5-5-high\\tClaude Sonnet 5.5 (High)")
+""")
+    sock = str(tmp_path / "r.sock")
+    runner = Path(__file__).resolve().parents[2] / "deploy" / "ai-runner" / "runner.py"
+    env = {**os.environ, "PATH": f"{hostbin}{os.pathsep}/usr/bin:/bin"}
+    p = subprocess.Popen(
+        [sys.executable, str(runner), "--socket", sock, "--src", str(Path(__file__).resolve().parents[1])],
+        env=env,
+    )
+    try:
+        for _ in range(50):
+            if os.path.exists(sock):
+                break
+            time.sleep(0.1)
+        cfg = llm.LLMConfig(cli_order=["agy"], runner_socket=sock)
+        live, src = llm.agy_models(cfg, force=True)
+        assert src == "live"
+        assert live == ["gemini-4-neon-xhigh", "gemini-4-neon-high", "claude-sonnet-5-5-high"]
+    finally:
+        p.terminate()
+

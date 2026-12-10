@@ -18,20 +18,33 @@ type Result = { name: string; ok: boolean; detail: string };
 
 const CLI_LABEL: Record<CliName, string> = { agy: "Antigravity（agy）", claude: "Claude Code（claude）", codex: "Codex（codex）" };
 const ALL: CliName[] = ["agy", "claude", "codex"];
+const AGY_FALLBACK_MODELS: string[] = [
+  "gemini-4-neon-xhigh",
+  "gemini-4-neon-high",
+  "gemini-4-neon-medium",
+  "gemini-4-neon-low",
+  "gemini-4-carbon-high",
+  "gemini-4-carbon-medium",
+  "gemini-4-carbon-low",
+  "gemini-4-hydrogen-xhigh",
+  "gemini-4-hydrogen-high",
+  "gemini-4-hydrogen-medium",
+  "gemini-4-hydrogen-low",
+  "claude-opus-5-5-high",
+  "claude-opus-5-5-medium",
+  "claude-opus-5-5-low",
+  "claude-sonnet-5-5-high",
+  "claude-sonnet-5-5-medium",
+  "claude-sonnet-5-5-low",
+  "gemini-pro-orchestrator-neon",
+  "gemini-pro-orchestrator",
+];
 const CLI_MODELS: Record<CliName, string[]> = {
-  agy: [
-    "gemini-4-neon-high",
-    "gemini-4-neon-xhigh",
-    "gemini-4-neon-medium",
-    "gemini-4-neon-low",
-    "gemini-4-carbon-high",
-    "gemini-4-hydrogen-high",
-    "claude-opus-5-5-high",
-    "claude-sonnet-5-5-high",
-  ],
+  agy: AGY_FALLBACK_MODELS,
   claude: ["opus", "sonnet", "haiku"],
   codex: [],
 };
+const CUSTOM_MODEL_SENTINEL = "__custom__";
 
 // OpenAI-compatible endpoints; model names are suggestions, any name can be typed
 const PROVIDERS: Record<string, { name: string; base: string; models: string[] }> = {
@@ -59,11 +72,41 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
   const [conf, setConf] = useState<Conf | null>(null);
   const [key, setKey] = useState("");
   const [results, setResults] = useState<Result[] | null>(null);
+  const [agyModels, setAgyModels] = useState<string[]>(AGY_FALLBACK_MODELS);
+  const [agyModelsSource, setAgyModelsSource] = useState<"live" | "fallback">("fallback");
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [customAgyModel, setCustomAgyModel] = useState(false);
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
 
+  async function refreshAgyModels(force = false, agyPath?: string, runnerSocket?: string) {
+    setLoadingModels(true);
+    try {
+      const qs = new URLSearchParams();
+      if (force) qs.set("force", "true");
+      if (agyPath) qs.set("agy_path", agyPath);
+      if (runnerSocket) qs.set("runner_socket", runnerSocket);
+      const q = qs.toString();
+      const r = await api<{ agy: string[]; source: "live" | "fallback" }>(`/ai-settings/models${q ? `?${q}` : ""}`);
+      if (Array.isArray(r.agy) && r.agy.length > 0) {
+        setAgyModels(r.agy);
+        setAgyModelsSource(r.source);
+      }
+    } catch {
+      // Keep the built-in full list on error
+    } finally {
+      setLoadingModels(false);
+    }
+  }
+
   useEffect(() => {
-    api<{ settings: Conf }>("/ai-settings").then((r) => setConf(r.settings)).catch((e) => setMsg((e as Error).message));
+    api<{ settings: Conf; models?: { agy?: string[] } }>("/ai-settings")
+      .then((r) => {
+        setConf(r.settings);
+        if (r.models?.agy?.length) setAgyModels(r.models.agy);
+        void refreshAgyModels(false, r.settings.cli.agy.path, r.settings.runner_socket);
+      })
+      .catch((e) => setMsg((e as Error).message));
   }, []);
 
   useEffect(() => {
@@ -91,6 +134,8 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
   const toggle = (n: CliName) =>
     set({ cli_order: conf.cli_order.includes(n) ? conf.cli_order.filter((x) => x !== n) : [...conf.cli_order, n] });
   const provider = PROVIDERS[conf.api.provider] || PROVIDERS.custom;
+  const agyModelVal = conf.cli.agy.model || "";
+  const showCustomAgyInput = customAgyModel || (!!agyModelVal && !agyModels.includes(agyModelVal));
 
   const body = () => ({ ...conf, api: { ...conf.api, api_key: key } });
 
@@ -121,6 +166,7 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
     if (!confirm("清除网页上保存的设置，恢复服务器 .env 里的默认值？")) return;
     const r = await api<{ settings: Conf }>("/ai-settings", { method: "DELETE" });
     setConf(r.settings);
+    setCustomAgyModel(false);
     setMsg("已恢复默认。");
     onSaved?.();
   }
@@ -140,7 +186,7 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
         <>
           <p className="muted small">按顺序尝试，前一个失败自动换下一个。路径留空时自动查找（系统 PATH 和 ~/.local/bin）；模型留空用 CLI 自己的默认模型。</p>
           <table className="form-table">
-            <colgroup><col style={{ width: 44 }} /><col style={{ width: 190 }} /><col /><col style={{ width: 150 }} /><col style={{ width: 60 }} /></colgroup>
+            <colgroup><col style={{ width: 44 }} /><col style={{ width: 180 }} /><col /><col style={{ width: 225 }} /><col style={{ width: 56 }} /></colgroup>
             <thead><tr><th>启用</th><th>CLI</th><th>路径</th><th>模型</th><th></th></tr></thead>
             <tbody>
               {rows.map((n) => {
@@ -152,16 +198,56 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
                     <td>{on ? <b>{i + 1}. </b> : null}{CLI_LABEL[n]}</td>
                     <td><input value={conf.cli[n].path} onChange={(e) => setCli(n, { path: e.target.value })} placeholder={`自动（例：/home/rr/.local/bin/${n}）`} /></td>
                     <td>
-                      <input
-                        value={conf.cli[n].model}
-                        onChange={(e) => setCli(n, { model: e.target.value })}
-                        list={CLI_MODELS[n].length ? `pp-cli-models-${n}` : undefined}
-                        placeholder={n === "agy" ? "gemini-4-neon-high" : "默认"}
-                      />
-                      {CLI_MODELS[n].length > 0 && (
-                        <datalist id={`pp-cli-models-${n}`}>
-                          {CLI_MODELS[n].map((m) => <option key={m} value={m} />)}
-                        </datalist>
+                      {n === "agy" ? (
+                        showCustomAgyInput ? (
+                          <div className="model-cell">
+                            <input
+                              value={agyModelVal}
+                              onChange={(e) => setCli("agy", { model: e.target.value })}
+                              placeholder="gemini-4-neon-high"
+                            />
+                            <button
+                              type="button"
+                              className="link small nowrap"
+                              onClick={() => {
+                                setCustomAgyModel(false);
+                                if (agyModelVal && !agyModels.includes(agyModelVal)) {
+                                  setCli("agy", { model: agyModels.includes("gemini-4-neon-high") ? "gemini-4-neon-high" : "" });
+                                }
+                              }}
+                              title="返回预设模型下拉列表"
+                            >列表</button>
+                          </div>
+                        ) : (
+                          <select
+                            value={agyModelVal}
+                            onChange={(e) => {
+                              if (e.target.value === CUSTOM_MODEL_SENTINEL) {
+                                setCustomAgyModel(true);
+                              } else {
+                                setCli("agy", { model: e.target.value });
+                              }
+                            }}
+                          >
+                            <option value="">默认（CLI 自选）</option>
+                            {agyModels.map((m) => <option key={m} value={m}>{m}</option>)}
+                            <option value={CUSTOM_MODEL_SENTINEL}>自定义…</option>
+                          </select>
+                        )
+                      ) : (
+                        <>
+                          <input
+                            value={conf.cli[n].model}
+                            onChange={(e) => setCli(n, { model: e.target.value })}
+                            list={CLI_MODELS[n].length ? `pp-cli-models-${n}` : undefined}
+                            placeholder="默认"
+                          />
+                          {CLI_MODELS[n].length > 0 && (
+                            <datalist id={`pp-cli-models-${n}`}>
+                              {CLI_MODELS[n].map((m) => <option key={m} value={m} />)}
+                            </datalist>
+                          )}
+                        </>
                       )}
                     </td>
                     <td className="nowrap">
@@ -173,6 +259,19 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
               })}
             </tbody>
           </table>
+          <p className="muted small model-meta">
+            <span>
+              Antigravity 可用模型：{agyModelsSource === "live"
+                ? `已从 agy models 实时同步 ${agyModels.length} 个`
+                : `已加载全部内置 ${agyModels.length} 个可行模型`}
+            </span>
+            <button
+              type="button"
+              className="link small"
+              disabled={loadingModels}
+              onClick={() => void refreshAgyModels(true, conf.cli.agy.path, conf.runner_socket)}
+            >{loadingModels ? "刷新中…" : "↻ 刷新实时清单"}</button>
+          </p>
           <details>
             <summary className="small">高级</summary>
             <label className="field">单次调用超时（秒）

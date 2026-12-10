@@ -111,7 +111,7 @@ table.models th { color: var(--muted); font-weight: 500; }
   .list-row { flex-wrap: wrap; }
 }
 .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.3); z-index: 100030; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px; overflow-y: auto; }
-.modal { background: var(--card); border-radius: 14px; width: min(760px, 100%); padding: 18px 22px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+.modal { background: var(--card); border-radius: 14px; width: min(820px, 100%); padding: 18px 22px 20px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
 .modal-head { display: flex; justify-content: space-between; align-items: center; }
 .modal-head h2 { margin: 0; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin: 12px 0 4px; }
@@ -121,7 +121,10 @@ button.secondary { background: #fff; color: var(--accent); }
 .form-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .form-table th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 6px; }
 .form-table td { padding: 4px 6px; vertical-align: middle; }
-.form-table input:not([type=checkbox]) { min-width: 0; width: 100%; }
+.form-table input:not([type=checkbox]), .form-table select { min-width: 0; width: 100%; }
+.form-table select { color: var(--fg); background: #fff; font: inherit; padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.model-cell { display: flex; align-items: center; gap: 6px; }
+.model-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 10px; }
 .form-table tr.off td { color: var(--muted); }
 .form-table .nowrap button { margin: 0 4px; }
 .nowrap { white-space: nowrap; }

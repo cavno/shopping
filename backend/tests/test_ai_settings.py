@@ -54,3 +54,11 @@ def test_save_mask_and_use(client, monkeypatch):
 
     monkeypatch.setattr("app.ai_settings.settings.agy_path", "/home/rr/.local/bin/agy")
     assert LLMConfig.from_env().cli_paths == {"agy": "/home/rr/.local/bin/agy"}
+
+    body = client.get("/api/v1/ai-settings").json()
+    assert "gemini-4-neon-high" in body["models"]["agy"] and len(body["models"]["agy"]) >= 19
+
+    monkeypatch.setattr(ai_router, "agy_models", lambda cfg, force=False: (["gemini-4-neon-xhigh", "gemini-4-neon-high"], "live"))
+    m = client.get("/api/v1/ai-settings/models?force=true").json()
+    assert m == {"agy": ["gemini-4-neon-xhigh", "gemini-4-neon-high"], "source": "live"}
+

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,6 +15,36 @@ from pathlib import Path
 CLI_NAMES = ("agy", "claude", "codex")
 # Linux limits one argv string to 128 KiB; agy only takes the prompt as an argument.
 _MAX_ARG = 120_000
+
+# All verified feasible Antigravity CLI models (fallback when `agy models` cannot be queried live).
+AGY_DEFAULT_MODELS: tuple[str, ...] = (
+    "gemini-4-neon-xhigh",
+    "gemini-4-neon-high",
+    "gemini-4-neon-medium",
+    "gemini-4-neon-low",
+    "gemini-4-carbon-high",
+    "gemini-4-carbon-medium",
+    "gemini-4-carbon-low",
+    "gemini-4-hydrogen-xhigh",
+    "gemini-4-hydrogen-high",
+    "gemini-4-hydrogen-medium",
+    "gemini-4-hydrogen-low",
+    "claude-opus-5-5-high",
+    "claude-opus-5-5-medium",
+    "claude-opus-5-5-low",
+    "claude-sonnet-5-5-high",
+    "claude-sonnet-5-5-medium",
+    "claude-sonnet-5-5-low",
+    "gemini-pro-orchestrator-neon",
+    "gemini-pro-orchestrator",
+)
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_AGY_SLUG_RE = re.compile(r"^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$")
+_AGY_MODELS_LOCK = threading.Lock()
+_AGY_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_AGY_MODELS_TTL_OK = 300.0
+_AGY_MODELS_TTL_FAIL = 60.0
 
 
 class CLIError(RuntimeError):
@@ -90,6 +121,90 @@ def resolve(name: str, exe: str = "") -> str | None:
         return found
     local = os.path.expanduser(f"~/.local/bin/{name}")
     return local if os.access(local, os.X_OK) else None
+
+
+def clear_agy_models_cache() -> None:
+    with _AGY_MODELS_LOCK:
+        _AGY_MODELS_CACHE.clear()
+
+
+def parse_agy_models_output(text: str) -> list[str]:
+    """Parse `agy models` stdout into a deduplicated, order-preserving list of model slugs."""
+    raw = _ANSI_RE.sub("", text or "").strip()
+    if not raw:
+        return []
+    out: list[str] = []
+
+    def _add(cand: object) -> None:
+        if not isinstance(cand, str):
+            return
+        s = cand.strip().strip("`'\"").rstrip(",:")
+        if _AGY_SLUG_RE.match(s) and s not in out:
+            out.append(s)
+
+    if raw[0] in "[{":
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            data = data.get("models") or data.get("data") or data.get("items")
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, str):
+                    _add(item)
+                elif isinstance(item, dict):
+                    for k in ("slug", "id", "model", "name"):
+                        if isinstance(item.get(k), str):
+                            _add(item[k])
+                            break
+            if out:
+                return out
+
+    for line in raw.splitlines():
+        s = re.sub(r"^(?:[-*•]+|\d+[.)])\s+", "", line.strip()).strip()
+        if not s:
+            continue
+        _add(s.split()[0])
+    return out
+
+
+def discover_agy_models(exe: str = "", *, force: bool = False, timeout: float = 8.0) -> list[str]:
+    """Query `agy models` for the signed-in account's currently feasible models (cached)."""
+    path = resolve("agy", exe)
+    if not path:
+        return []
+    now = time.monotonic()
+    if not force:
+        with _AGY_MODELS_LOCK:
+            hit = _AGY_MODELS_CACHE.get(path)
+            if hit is not None and now < hit[0]:
+                return list(hit[1])
+
+    env = {k: v for k, v in os.environ.items() if k not in ("GEMINI_API_KEY", "GOOGLE_API_KEY")}
+    env["NO_COLOR"] = "1"
+    models: list[str] = []
+    try:
+        proc = subprocess.run(
+            [path, "models"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=timeout,
+            check=False,
+        )
+        if proc.returncode == 0:
+            models = parse_agy_models_output(proc.stdout or "")
+    except (OSError, subprocess.SubprocessError):
+        models = []
+
+    ttl = _AGY_MODELS_TTL_OK if models else _AGY_MODELS_TTL_FAIL
+    with _AGY_MODELS_LOCK:
+        _AGY_MODELS_CACHE[path] = (time.monotonic() + ttl, list(models))
+    return models
 
 
 def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", timeout: float = 600.0,

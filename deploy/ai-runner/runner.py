@@ -26,7 +26,7 @@ def main() -> None:
     ap.add_argument("--src", required=True, help="path to the backend source (for app/ai_cli.py)")
     args = ap.parse_args()
     sys.path.insert(0, args.src)
-    from app.ai_cli import last_info, resolve, run_cli  # noqa: PLC0415 - standard library only
+    from app.ai_cli import discover_agy_models, last_info, resolve, run_cli  # noqa: PLC0415 - standard library only
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict) -> None:
@@ -40,6 +40,8 @@ def main() -> None:
         def do_GET(self):  # noqa: N802
             if self.path == "/clis":
                 return self._send(200, {"clis": [c for c in ALLOWED if resolve(c)]})
+            if self.path == "/models":
+                return self._send(200, {"models": discover_agy_models()})
             self._send(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
@@ -51,6 +53,10 @@ def main() -> None:
                 # paths set in the website's AI settings; resolve() only accepts files named agy/claude/codex
                 paths = req.get("paths") or {}
                 return self._send(200, {"clis": [c for c in ALLOWED if resolve(c, str(paths.get(c) or ""))]})
+            if self.path == "/models":
+                exe = str(req.get("exe") or "")
+                force = bool(req.get("force"))
+                return self._send(200, {"models": discover_agy_models(exe, force=force)})
             if self.path != "/run":
                 return self._send(404, {"error": "not found"})
             try:

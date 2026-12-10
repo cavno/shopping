@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 import httpx
 
 GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
-from app.ai_cli import CLI_NAMES, CLIError, last_info, resolve, run_cli
+from app.ai_cli import AGY_DEFAULT_MODELS, CLI_NAMES, CLIError, discover_agy_models, last_info, resolve, run_cli
 
 
 class LLMError(RuntimeError):
@@ -106,6 +106,26 @@ def _host_clis(cfg: LLMConfig) -> set[str]:
 def available_clis(cfg: LLMConfig) -> list[str]:
     have = _host_clis(cfg)
     return [c for c in cfg.cli_order if c in have or _local(cfg, c)]
+
+
+def agy_models(cfg: LLMConfig, *, force: bool = False) -> tuple[list[str], str]:
+    """Return (models, source) for Antigravity CLI: live `agy models` (local or host runner),
+    falling back to AGY_DEFAULT_MODELS when agy cannot be queried."""
+    exe = cfg.cli_paths.get("agy", "")
+    live: list[str] = []
+    if _local(cfg, "agy"):
+        live = discover_agy_models(exe, force=force)
+    elif cfg.runner_socket:
+        try:
+            data = _runner_call(cfg, "POST", "/models", {"exe": exe, "force": force}, timeout=12.0)
+            raw = data.get("models")
+            if isinstance(raw, list):
+                live = [str(m).strip() for m in raw if isinstance(m, str) and m.strip()]
+        except (httpx.HTTPError, CLIError, ValueError, OSError):
+            live = []
+    if live:
+        return live, "live"
+    return list(AGY_DEFAULT_MODELS), "fallback"
 
 
 Log = Callable[[str], None]
