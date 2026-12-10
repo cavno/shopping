@@ -45,8 +45,8 @@ def patch_projects_shell(shell_path: Path, check_only: bool) -> bool:
     # Locate `var PROJECTS = {...};`
     m = re.search(r"(var\s+PROJECTS\s*=\s*)(\{.*?\})(\s*;)", text, flags=re.DOTALL)
     if not m:
-        print(f"[ERROR] Could not locate `var PROJECTS = ...;` in {shell_path}", file=sys.stderr)
-        sys.exit(2)
+        print(f"[WARN] No `var PROJECTS = ...;` in {shell_path} (site layout changed); projects menu not patched.")
+        return False
 
     projects_obj = json.loads(m.group(2))
     links = projects_obj.get("links", [])
@@ -115,16 +115,17 @@ def patch_projects_index_card(index_path: Path, check_only: bool) -> bool:
         return False
 
     html = index_path.read_text(encoding="utf-8")
-    if f'class="pj-card" href="{PROJECT_HREF}"' in html:
-        print(f"[OK] {index_path} already contains pj-card for {PROJECT_HREF}.")
+    if f'class="pj-card" href="{PROJECT_HREF}"' in html or f'href="{PROJECT_HREF}"' in html:
+        print(f"[OK] {index_path} already links to {PROJECT_HREF}.")
         return False
 
     # Find closing of the last pj-card inside <section class="pj-grid"...>
     grid_re = re.compile(r'(<section\s+class="pj-grid"[^>]*>)(.*?)(</section>)', flags=re.DOTALL)
     m_grid = grid_re.search(html)
     if not m_grid:
-        print(f"[ERROR] Could not locate <section class=\"pj-grid\"> in {index_path}", file=sys.stderr)
-        sys.exit(2)
+        # The cavno.org site is built elsewhere and its markup changes; the app works without the card.
+        print(f"[WARN] No <section class=\"pj-grid\"> in {index_path} (site layout changed); project card not added.")
+        return False
 
     grid_inner = m_grid.group(2)
     cid = _extract_astro_cid(grid_inner, r'class="pj-card"[^>]+(data-astro-cid-[a-z0-9]+)', "data-astro-cid-2hwget37")
