@@ -219,3 +219,37 @@ print(json.dumps({{"status": "SUCCESS", "response": '{{"ok": 1}}'}}))
     cfg.agy_skip_permissions = True
     llm.chat_json(cfg, "S", "U")
     assert "--dangerously-skip-permissions" in _json.loads(log.read_text())
+
+
+def test_agy_stream_names_the_denied_command(bindir):
+    _exe(bindir, "agy", """
+import json, sys
+assert "--output-format" in sys.argv and sys.argv[sys.argv.index("--output-format") + 1] == "stream-json"
+assert "终端" in sys.argv[2]  # asked not to use the shell
+for ev in [
+    {"type": "init", "session_id": "x"},
+    {"type": "tool_use", "tool": "run_command", "input": {"CommandLine": "python3 -c 'import urllib'"}},
+    {"type": "tool_result", "status": "denied"},
+    {"type": "result", "status": "SUCCESS", "num_turns": 1, "response": ""},
+]:
+    print(json.dumps(ev))
+print("jetski: no output produced - a tool required the command permission", file=sys.stderr)
+""")
+    with pytest.raises(llm.LLMError) as e:
+        llm.chat_json(llm.LLMConfig(cli_order=["agy"]), "S", "U", web=True, retries=1)
+    msg = str(e.value)
+    assert "run_command" in msg and "python3 -c" in msg and "command permission" in msg
+
+
+def test_agy_stream_reply_text():
+    from app.ai_cli import parse_agy_output
+
+    out = "\n".join([
+        '{"type":"message","role":"assistant","text":"{\\"a\\":"}',
+        '{"type":"message","role":"assistant","text":" 1}"}',
+        '{"type":"result","status":"SUCCESS","num_turns":3}',
+    ])
+    text, status, turns, error, tools = parse_agy_output(out)
+    assert text == '{"a": 1}' and status == "SUCCESS" and turns == 3 and not error
+    # the single-envelope json format still works
+    assert parse_agy_output('{"status":"SUCCESS","response":"{\\"b\\":2}"}')[0] == '{"b":2}'

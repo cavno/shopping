@@ -20,6 +20,7 @@ class CLIError(RuntimeError):
     pass
 
 
+NO_SHELL = "不要运行任何终端（shell）命令；查资料只用你内置的网页搜索和网页读取工具。"
 JSON_RULE = "只输出一个 JSON 对象，不要输出任何其他文字，不要用代码块包裹。最终的 JSON 直接作为你的回复正文输出，不要写入文件。"
 
 _local = threading.local()
@@ -132,13 +133,16 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 raise CLIError("codex 没有输出结果")
             return last.read_text(encoding="utf-8")
         if name == "agy":
-            ensure_agy_permissions(agy_rules(AGY_DEFAULT_COMMANDS if agy_commands is None else agy_commands))
-            prompt = f"{system}\n\n---\n\n{user}"
+            rules = agy_rules(AGY_DEFAULT_COMMANDS if agy_commands is None else agy_commands)
+            ensure_agy_permissions(rules)
+            rules_note = f"；已放行（{AGY_SETTINGS}）：{'、'.join(rules)}"
+            prompt = f"{system}\n{NO_SHELL}\n\n---\n\n{user}"
             if len(prompt.encode("utf-8")) > _MAX_ARG:
                 # Too long for one argument: hand the agent a file to read instead.
                 (Path(tmp) / "task.md").write_text(prompt, encoding="utf-8")
                 prompt = f"阅读当前目录下的 task.md 并严格按其中要求完成任务。{JSON_RULE}"
-            cmd = [path, "-p", prompt, "--output-format", "json", "--sandbox"]
+            # stream-json shows each tool call, so a denied command can be named in the run log
+            cmd = [path, "-p", prompt, "--output-format", "stream-json", "--sandbox"]
             if agy_skip_permissions:
                 # explicit opt-in from the AI settings dialog: approves every tool, shell included
                 cmd.append("--dangerously-skip-permissions")
@@ -148,42 +152,86 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
             err_low = (p.stderr or "").lower()
             if p.returncode != 0 and any(k in err_low for k in ("unknown option", "unknown flag", "unrecognized", "unexpected argument")):
                 p = _run_full([a for a in cmd if a != "--sandbox"], None, tmp, env, timeout)
-            out = p.stdout
-            text, status, turns = "", "", None
-            try:
-                env_json = json.loads(out)
-            except ValueError:
-                env_json = None
-                text = out
-            if isinstance(env_json, dict):
-                status, turns = str(env_json.get("status") or ""), env_json.get("num_turns")
-                sources = [env_json]
-                if isinstance(env_json.get("result"), dict):
-                    sources.append(env_json["result"])
-                for src in sources:
-                    if src.get("error"):
-                        err = src["error"]
-                        msg = err.get("message") if isinstance(err, dict) else str(err)
-                        _set_info(status=status, turns=turns)
-                        raise CLIError(f"agy 报错：{str(msg or status or '未知错误')[:400]}{_tail(p.stderr)}")
-                    if isinstance(src.get("structured_output"), dict):
-                        text = json.dumps(src["structured_output"], ensure_ascii=False)
-                        break
-                    for k in ("response", "result", "text", "output", "content"):
-                        if isinstance(src.get(k), str) and src[k].strip():
-                            text = src[k]
-                            break
-                    if text:
-                        break
+            text, status, turns, error, tools = parse_agy_output(p.stdout)
+            if tools:
+                _set_info(tools=tools[-6:])
+            if error:
+                _set_info(status=status, turns=turns)
+                raise CLIError(f"agy 报错：{error[:400]}{_tools_note(tools)}{_tail(p.stderr)}")
             if not text.strip():
                 text = _written_files(tmp, {"task.md"})
                 if text:
                     _set_info(note="回复为空，结果取自 agy 写入的文件")
             _set_info(status=status, turns=turns, out_chars=len(text))
             if not text.strip():
-                raise CLIError(f"agy 返回了空回复（状态 {status or '未知'}，{turns if turns is not None else '?'} 轮，退出码 {p.returncode}）{_tail(p.stderr)}")
+                raise CLIError(f"agy 返回了空回复（状态 {status or '未知'}，{turns if turns is not None else '?'} 轮，退出码 {p.returncode}）{_tools_note(tools)}{rules_note}{_tail(p.stderr)}")
             return text
     raise CLIError(f"未知 CLI：{name}")
+
+
+_TOOL_NAME_KEYS = ("tool", "tool_name", "toolName", "name", "function")
+_TOOL_ARG_KEYS = ("command", "CommandLine", "commandLine", "cmd", "args", "arguments", "input", "parameters", "url", "Url", "query")
+
+
+def _walk(o):
+    if isinstance(o, dict):
+        yield o
+        for v in o.values():
+            yield from _walk(v)
+    elif isinstance(o, list):
+        for v in o:
+            yield from _walk(v)
+
+
+def parse_agy_output(stdout: str) -> tuple[str, str, int | None, str, list[str]]:
+    """Read agy's --output-format json (one envelope) or stream-json (one event per line).
+    Returns (reply text, status, turns, error, tool calls seen as short strings)."""
+    events = []
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            events.append(json.loads(line))
+        except ValueError:
+            continue
+    if not events:
+        try:
+            events = [json.loads(stdout)]
+        except ValueError:
+            return (stdout or ""), "", None, "", []
+    text, status, turns, error, chunks, tools = "", "", None, "", [], []
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        status = str(ev.get("status") or status)
+        turns = ev.get("num_turns", turns)
+        err = ev.get("error")
+        if err:
+            error = str(err.get("message") if isinstance(err, dict) else err)
+        if isinstance(ev.get("structured_output"), dict):
+            text = json.dumps(ev["structured_output"], ensure_ascii=False)
+        for k in ("response", "result"):
+            if isinstance(ev.get(k), str) and ev[k].strip():
+                text = ev[k]
+        etype = str(ev.get("type") or ev.get("event") or "").lower()
+        if any(t in etype for t in ("message", "assistant", "text", "delta", "content")):
+            for k in ("text", "delta", "content"):
+                if isinstance(ev.get(k), str):
+                    chunks.append(ev[k])
+        for d in _walk(ev):
+            name = next((d[k] for k in _TOOL_NAME_KEYS if isinstance(d.get(k), str)), None)
+            arg = next((d[k] for k in _TOOL_ARG_KEYS if k in d and d[k] not in (None, "", {})), None)
+            if name and arg is not None:
+                arg_s = arg if isinstance(arg, str) else json.dumps(arg, ensure_ascii=False)
+                tools.append(f"{name}: {arg_s[:160]}")
+    if not text.strip() and chunks:
+        text = "".join(chunks)
+    return text, status, turns, error, list(dict.fromkeys(tools))
+
+
+def _tools_note(tools: list[str]) -> str:
+    return f"；agy 尝试的工具调用：{' | '.join(tools[-4:])}" if tools else ""
 
 
 def _tail(stderr: str | None, n: int = 400) -> str:
