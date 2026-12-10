@@ -181,6 +181,8 @@ def _describe(info: dict) -> str:
         bits.append(f"状态 {info['status']}")
     if info.get("note"):
         bits.append(str(info["note"]))
+    if info.get("tools"):
+        bits.append("工具调用：" + " | ".join(info["tools"][-4:]))
     return "，".join(bits)
 
 
