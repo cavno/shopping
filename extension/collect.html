@@ -8,7 +8,25 @@
 <body class="collect-page">
   <header><h1>PurePick 自动采集</h1><a href="label.html">去标注 →</a></header>
   <main>
-    <section id="setup" class="card">
+    <section id="taskCard" class="card">
+      <h2>严选任务</h2>
+      <p class="hint">在 PurePick 网站输入品类，AI 严选出候选型号后，这里会出现采集任务（每 10 分钟检查一次，也可以点“检查”）。</p>
+      <div id="task"><p class="muted">还没有检查。</p></div>
+      <div class="row">
+        <button id="taskCheck" class="secondary">检查任务</button>
+        <button id="taskStart" class="hidden">开始采集这些型号</button>
+      </div>
+      <label class="inline"><input type="checkbox" id="autoStart" /> 有新任务时自动开始（会自动打开采集窗口）</label>
+      <details>
+        <summary>服务器设置</summary>
+        <div class="row">网址 <input id="serverUrl" placeholder="https://cavno.org/projects/shopping" /></div>
+        <div class="row">访问令牌 <input id="serverToken" type="password" placeholder="PUREPICK_ACCESS_TOKEN" /></div>
+        <button id="saveServer" class="secondary">保存</button> <span id="serverMsg" class="muted"></span>
+      </details>
+    </section>
+
+    <details id="setup" class="card">
+      <summary><b>手动采集</b>（自己输入关键词，不经过 AI 严选）</summary>
       <label for="keyword"><b>品类或型号</b></label>
       <div class="row"><input id="keyword" placeholder="例如：洗烘套装" /></div>
       <label for="extra"><b>社媒额外关键词</b>（可选，用逗号分隔，比如型号或形态。会自动和品类组合，填“壁挂式”会搜“新风系统 壁挂式”）</label>
@@ -22,7 +40,7 @@
       </details>
       <p class="hint">开始后会打开一个新窗口自动浏览，速度故意放慢。请不要最小化那个窗口，可以切到别的窗口做事。遇到验证码或登录页会暂停，在那个窗口里处理完会自动继续。请先在这些网站登录好。</p>
       <button id="start">1. 搜索候选商品</button>
-    </section>
+    </details>
 
     <section id="choose" class="card hidden">
       <h2>2. 勾选要采集评论的商品（建议 2 到 4 个型号，每个型号可以同时选京东和天猫）</h2>

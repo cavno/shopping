@@ -22,12 +22,23 @@ class Settings(BaseSettings):
     # Only trust Remote-User from Caddy forward_auth (Authelia) when explicitly enabled.
     trust_forward_auth_headers: bool = False
 
-    # Any OpenAI-compatible chat endpoint. Defaults to Gemini's compatible endpoint.
+    # AI: "cli" runs the subscribed command-line agents on the server (default);
+    # "api" uses an OpenAI-compatible HTTP endpoint (LLM_API_* below).
+    ai_backend: str = "cli"
+    ai_cli_order: str = "agy,claude,codex"
+    # Unix socket of the host-side runner (deploy/ai-runner), for CLIs that must run on the host
+    ai_runner_socket: str = ""
+    ai_cli_timeout_seconds: int = 900
+    claude_model: str = ""
+    codex_model: str = ""
+    agy_model: str = ""
+
+    # Only for AI_BACKEND=api: any OpenAI-compatible chat endpoint.
     llm_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     llm_api_key: str = ""
     llm_model: str = "gemini-flash-latest"
     llm_timeout_seconds: int = 120
-    llm_batch_size: int = 15
+    llm_batch_size: int = 30
 
     @property
     def cors_origin_list(self) -> list[str]:

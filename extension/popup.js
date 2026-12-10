@@ -62,3 +62,7 @@ $("openLabel").addEventListener("click", () => {
 });
 
 render();
+
+chrome.storage.local.get("pendingTask", ({ pendingTask }) => {
+  if (pendingTask) $("taskHint").textContent = `有严选任务：「${pendingTask.topic}」${pendingTask.candidates.length} 个型号待采集`;
+});

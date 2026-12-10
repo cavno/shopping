@@ -126,3 +126,42 @@ export const LABEL_NAMES: Record<string, string> = {
   useful: "真实有用", thin: "信息量低", noise: "营销噪音", irrelevant: "无关", pending: "待判断",
 };
 export const NOISE_NAMES: Record<string, string> = { fake: "刷单/水军", promo: "软广/导流", official: "官方/商家", none: "" };
+
+export type Evidence = { source?: string; url?: string; quote?: string; type?: string };
+export type Brand = { brand: string; position?: string; strengths?: string; weaknesses?: string; evidence?: Evidence[]; confidence?: string };
+export type ModelInfo = {
+  model: string; aliases?: string[]; year?: string; status?: string; params?: Record<string, string>;
+  verified?: boolean; verify_urls?: string[]; conflicts?: { claim?: string; official?: string; source?: string }[];
+};
+export type Series = { series: string; positioning?: string; price_band?: string; generations?: { gen?: string; year?: string; changes?: string }[]; models?: ModelInfo[] };
+export type BrandLine = { brand: string; official_site?: string; series?: Series[]; notes?: string; error?: string };
+export type Candidate = { brand: string; series?: string; model: string; aliases?: string[]; positioning?: string; price_band?: string; why?: string; watch?: string[]; search?: string };
+
+export type Research = {
+  id: number;
+  category: string;
+  status: "queued" | "running" | "done" | "failed";
+  stage: string;
+  status_detail: string;
+  model: string;
+  topic_id: number | null;
+  collect_status: "none" | "pending" | "collecting" | "done";
+  collect_detail: string;
+  created_at: string;
+  updated_at: string;
+  cached?: boolean;
+  data: {
+    definition?: {
+      name?: string;
+      forms?: { form: string; fit?: string }[];
+      key_params?: { param: string; why?: string; how_to_read?: string; hype?: string }[];
+      long_term_costs?: string[];
+    };
+    brands?: Brand[];
+    marketing_sources?: { source: string; pattern?: string }[];
+    lines?: Record<string, BrandLine>;
+    selection?: { summary?: string; candidates?: Candidate[]; excluded?: { model: string; why?: string }[] };
+  };
+};
+
+export type ResearchRow = Omit<Research, "data"> & { candidates: number };

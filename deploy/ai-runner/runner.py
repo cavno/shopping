@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""PurePick AI runner: runs subscribed AI CLIs on the VPS host for the backend container.
+
+Antigravity CLI keeps its sign-in in the system keyring, which a container cannot hold,
+so `agy` runs here, on the host, as the user who signed in. The backend reaches this
+runner through a Unix socket mounted into its container (no network port is opened).
+
+  python3 runner.py --socket /srv/cavno/shopping/ai-runner/runner.sock --src /srv/cavno/shopping/src/backend
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import socketserver
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler
+
+ALLOWED = ("agy", "claude", "codex")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--socket", required=True)
+    ap.add_argument("--src", required=True, help="path to the backend source (for app/ai_cli.py)")
+    args = ap.parse_args()
+    sys.path.insert(0, args.src)
+    from app.ai_cli import run_cli  # noqa: PLC0415 - standard library only
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code: int, obj: dict) -> None:
+            body = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):  # noqa: N802
+            if self.path == "/clis":
+                return self._send(200, {"clis": [c for c in ALLOWED if shutil.which(c)]})
+            self._send(404, {"error": "not found"})
+
+        def do_POST(self):  # noqa: N802
+            if self.path != "/run":
+                return self._send(404, {"error": "not found"})
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+                name = req["name"]
+                if name not in ALLOWED or not shutil.which(name):
+                    return self._send(400, {"error": f"{name} 未安装"})
+                text = run_cli(name, req["system"], req["user"], web=bool(req.get("web")),
+                               model=str(req.get("model") or ""), timeout=float(req.get("timeout") or 900))
+                self._send(200, {"text": text})
+            except subprocess.TimeoutExpired:
+                self._send(504, {"error": "超时"})
+            except Exception as e:  # noqa: BLE001
+                self._send(500, {"error": str(e)[:800]})
+
+        def log_message(self, fmt, *a):
+            sys.stderr.write("ai-runner: " + fmt % a + "\n")
+
+    class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
+    if os.path.exists(args.socket):
+        os.unlink(args.socket)
+    with Server(args.socket, Handler) as srv:
+        os.chmod(args.socket, 0o666)  # the directory itself is only mounted into the PurePick API container
+        print(f"ai-runner listening on {args.socket}; CLIs: {[c for c in ALLOWED if shutil.which(c)]}", flush=True)
+        srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -13,9 +13,15 @@ services:
     environment:
       DATABASE_URL: sqlite:////app/data/purepick.db
       CORS_ORIGINS: https://cavno.org,http://localhost:3000
+      AI_RUNNER_SOCKET: /run/ai-runner/runner.sock
     volumes:
       - ./data:/app/data
-    mem_limit: 220m
+      # CLI sign-ins (Codex device login etc.) survive rebuilds here
+      - ./ai-home:/home/purepick
+      # Unix socket of the host-side AI runner (Antigravity CLI runs on the host)
+      - ./ai-runner:/run/ai-runner
+    # AI CLIs are Node programs; one research run needs several hundred MB
+    mem_limit: 1500m
     logging:
       driver: json-file
       options:

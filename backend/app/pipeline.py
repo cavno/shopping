@@ -207,7 +207,7 @@ def analyze_topic(topic_id: int, rejudge: bool = False) -> None:
             judged = judge_batch(cfg, t.name, [it.as_judge_input() for it in batch], signals, examples)
             for it, j in zip(batch, judged):
                 it.label, it.noise_type, it.confidence = j.label, j.noise_type, j.confidence
-                it.reason, it.facts, it.judged_model = j.reason, j.facts, cfg.model
+                it.reason, it.facts, it.judged_model = j.reason, j.facts, cfg.label
             db.commit()
 
         _set_status(db, t, "running", "正在汇总各商品的真实口碑")

@@ -28,7 +28,8 @@ if [ ! -d "${REPO_DIR}/.git" ]; then
   sudo -u rr git clone "${REPO_URL}" "${REPO_DIR}"
 elif [ "${DO_PULL}" -eq 1 ]; then
   sudo -u rr git -C "${REPO_DIR}" fetch origin
-  sudo -u rr git -C "${REPO_DIR}" pull --ff-only
+  # History may be rewritten upstream; the server copy is never edited, so match it exactly.
+  sudo -u rr git -C "${REPO_DIR}" reset --hard origin/main
 fi
 echo "    当前提交：$(sudo -u rr git -C "${REPO_DIR}" log -1 --oneline)"
 
@@ -45,7 +46,11 @@ sudo rsync -a --delete \
 sudo cp "${APP_ROOT}/src/deploy/compose.yaml" "${APP_ROOT}/compose.yaml"
 
 # Non-root container user UID 10001 needs read/write on persistent SQLite WAL dir
-sudo chown -R 10001:10001 "${APP_ROOT}/data"
+sudo mkdir -p "${APP_ROOT}/ai-home" "${APP_ROOT}/ai-runner"
+sudo chown rr:rr "${APP_ROOT}/ai-runner"
+sudo chmod 0711 "${APP_ROOT}/ai-runner"
+sudo chown -R 10001:10001 "${APP_ROOT}/data" "${APP_ROOT}/ai-home"
+sudo chmod 0700 "${APP_ROOT}/ai-home"
 sudo chmod 0750 "${APP_ROOT}/data"
 
 echo "==> [3/7] 检查并保留生产 .env 配置（不覆盖已有凭据）"
@@ -59,6 +64,22 @@ if ! sudo test -f "${APP_ROOT}/.env"; then
   echo "    已自动开启写保护令牌 PUREPICK_ACCESS_TOKEN（可在 ${APP_ROOT}/.env 查看或修改）。"
 else
   echo "    保留已有 ${APP_ROOT}/.env（未改动）。"
+fi
+
+# Host-side AI runner for Antigravity CLI (its sign-in lives in the host keyring)
+if ! command -v gnome-keyring-daemon >/dev/null || ! command -v dbus-run-session >/dev/null; then
+  sudo apt-get install -y --no-install-recommends gnome-keyring dbus libsecret-1-0 >/dev/null
+fi
+sudo -u rr mkdir -p /home/rr/.config/systemd/user
+sudo cp "${APP_ROOT}/src/deploy/ai-runner/purepick-ai-runner.service" /home/rr/.config/systemd/user/
+sudo chown rr:rr /home/rr/.config/systemd/user/purepick-ai-runner.service
+sudo loginctl enable-linger rr
+if sudo test -f /home/rr/.config/purepick/keyring-pass; then
+  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user daemon-reload
+  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user enable --now purepick-ai-runner
+  sudo -u rr XDG_RUNTIME_DIR="/run/user/$(id -u rr)" systemctl --user restart purepick-ai-runner
+else
+  echo "    [提示] Antigravity 还没登录：以 rr 身份 SSH 登录后运行 ${APP_ROOT}/src/deploy/ai-runner/agy-login.sh，再重新运行本脚本。"
 fi
 
 echo "==> [4/7] 在纯净仓库外构建并启动 Docker 容器（接入 net_cavno，零宿主机端口暴露）"
@@ -105,7 +126,7 @@ fi
 echo ""
 echo "✅ 清滤选品 PurePick 已完整部署至 https://cavno.org/projects/shopping/"
 echo "   查看访问令牌：sudo grep '^PUREPICK_ACCESS_TOKEN=' ${APP_ROOT}/.env"
-if ! sudo grep -q '^LLM_API_KEY=.\+' "${APP_ROOT}/.env"; then
-  echo "   [提示] 还没有配置大模型：编辑 ${APP_ROOT}/.env 填写 LLM_API_KEY（Gemini Key），并确认 LLM_API_BASE_URL / LLM_MODEL，然后重新运行本脚本。"
-fi
+echo "   AI CLI 登录状态："
+sudo docker exec cavno-shopping-api python -m app.ai_status || true
+echo "   未登录时见 ${APP_ROOT}/src/docs/AI_CLI.md（Antigravity：agy-login.sh；Claude Code：CLAUDE_CODE_OAUTH_TOKEN；Codex：设备码登录）"
 echo "   查看容器状态：  docker ps --filter name=cavno-shopping"

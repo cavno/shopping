@@ -10,7 +10,8 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database import SessionLocal, init_db
 from app.models import Topic
-from app.routers import topics
+from app.research import reset_interrupted
+from app.routers import research, topics
 
 
 @asynccontextmanager
@@ -21,6 +22,7 @@ async def lifespan(_app: FastAPI):
         for t in db.query(Topic).filter(Topic.status == "running"):
             t.status, t.status_detail = "failed", "服务重启，分析被中断，请重新开始分析"
         db.commit()
+        reset_interrupted(db)
     yield
 
 
@@ -57,6 +59,7 @@ async def access_token_guard(request: Request, call_next):
 
 
 app.include_router(topics.router)
+app.include_router(research.router)
 
 
 @app.get("/api/v1/health")

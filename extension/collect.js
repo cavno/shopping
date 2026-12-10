@@ -74,3 +74,43 @@ chrome.storage.onChanged.addListener((changes) => {
   if (changes.job) render(changes.job.newValue);
 });
 chrome.storage.local.get("job", ({ job }) => render(job));
+
+// ---- 严选任务 ----
+function renderTask(task) {
+  $("taskStart").classList.toggle("hidden", !task);
+  $("task").innerHTML = task
+    ? `<p><b>${esc(task.topic)}</b>：${task.candidates.length} 个候选型号</p><ul class="small">${task.candidates
+        .map((c) => `<li>${esc(c.brand)} ${esc(c.model)}${c.aliases && c.aliases.length ? ` <span class="muted">（${esc(c.aliases.join("、"))}）</span>` : ""}</li>`)
+        .join("")}</ul>`
+    : `<p class="muted">暂时没有待采集的任务。</p>`;
+}
+
+$("taskCheck").addEventListener("click", async () => {
+  $("task").innerHTML = `<p class="muted">检查中…</p>`;
+  const r = await chrome.runtime.sendMessage({ type: "PP_TASK_CHECK" });
+  renderTask(r && r.task);
+  if (!r || !r.task) $("task").innerHTML += `<p class="muted small">如果网站上明明有任务，检查一下下面的服务器网址和访问令牌。</p>`;
+});
+
+$("taskStart").addEventListener("click", async () => {
+  const sites = [...document.querySelectorAll("#sites input:checked")].map((i) => i.value);
+  const r = await chrome.runtime.sendMessage({ type: "PP_TASK_START", sites });
+  if (r && !r.ok) alert(r.error);
+});
+
+$("autoStart").addEventListener("change", (e) => chrome.storage.local.set({ autoStartTasks: e.target.checked }));
+
+$("saveServer").addEventListener("click", () => {
+  chrome.storage.local.set(
+    { serverUrl: $("serverUrl").value.trim().replace(/\/+$/, ""), serverToken: $("serverToken").value.trim() },
+    () => ($("serverMsg").textContent = "已保存"),
+  );
+});
+
+chrome.storage.local.get(["pendingTask", "autoStartTasks", "serverUrl", "serverToken"], (r) => {
+  renderTask(r.pendingTask);
+  $("autoStart").checked = !!r.autoStartTasks;
+  $("serverUrl").value = r.serverUrl || "https://cavno.org/projects/shopping";
+  $("serverToken").value = r.serverToken || "";
+});
+chrome.storage.onChanged.addListener((c) => c.pendingTask && renderTask(c.pendingTask.newValue));
