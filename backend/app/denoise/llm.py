@@ -11,13 +11,15 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import httpx
 
 GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
-from app.ai_cli import CLI_NAMES, CLIError, resolve, run_cli
+from app.ai_cli import CLI_NAMES, CLIError, last_info, resolve, run_cli
 
 
 class LLMError(RuntimeError):
@@ -78,6 +80,8 @@ def _runner_call(cfg: LLMConfig, method: str, path: str, body: dict | None = Non
         r = c.request(method, path, json=body)
         data = r.json()
         if r.status_code != 200:
+            if path == "/run":
+                _host_info.last = data.get("info") or {}
             raise CLIError(data.get("error") or f"HTTP {r.status_code}")
         return data
 
@@ -100,14 +104,18 @@ def available_clis(cfg: LLMConfig) -> list[str]:
     return [c for c in cfg.cli_order if c in have or _local(cfg, c)]
 
 
+Log = Callable[[str], None]
+
+
 def chat_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retries: int = 3,
-              temperature: float = 0.0) -> dict:
-    """Ask for one JSON object. web=True lets CLI agents search and read web pages."""
+              temperature: float = 0.0, log: Log | None = None) -> dict:
+    """Ask for one JSON object. web=True lets CLI agents search and read web pages.
+    log receives one line per attempt (which CLI, how long, why it failed) for the run log."""
     if cfg.backend == "api":
         if web:
             raise LLMError("网页检索需要 CLI（AI_BACKEND=cli）")
         return _api_json(cfg, system, user, retries=retries, temperature=temperature)
-    return cli_json(cfg, system, user, web=web, retries=retries)
+    return cli_json(cfg, system, user, web=web, retries=retries, log=log)
 
 
 # ---------------------------------------------------------------- CLI backend
@@ -121,10 +129,19 @@ def _call_host(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) 
         {"name": name, "exe": exe, "system": system, "user": user, "web": web, "model": model, "timeout": cfg.timeout},
         timeout=cfg.timeout + 30,
     )
+    _host_info.last = out.get("info") or {}
     return out["text"]
 
 
+_host_info = threading.local()
+
+
+def _last_info(source: str) -> dict:
+    return (getattr(_host_info, "last", {}) or {}) if source == "宿主机" else last_info()
+
+
 def _call_one_with_source(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) -> tuple[str, str]:
+    _host_info.last = {}
     model, exe = cfg.cli_models.get(name, ""), cfg.cli_paths.get(name, "")
     if cfg.runner_socket and not _local(cfg, name):
         return _call_host(cfg, name, system, user, web=web), "宿主机"
@@ -145,25 +162,68 @@ def _call_one(cfg: LLMConfig, name: str, system: str, user: str, *, web: bool) -
     return _call_one_with_source(cfg, name, system, user, web=web)[0]
 
 
-def cli_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retries: int = 3) -> dict:
+REPAIR_SYSTEM = "你是格式整理助手。把给出的内容按要求整理成一个 JSON 对象，不要增删事实，不要联网。"
+
+
+def _describe(info: dict) -> str:
+    bits = []
+    if info.get("seconds") is not None:
+        bits.append(f"用时 {info['seconds']} 秒")
+    if info.get("turns") is not None:
+        bits.append(f"{info['turns']} 轮")
+    if info.get("status"):
+        bits.append(f"状态 {info['status']}")
+    if info.get("note"):
+        bits.append(str(info["note"]))
+    return "，".join(bits)
+
+
+def cli_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retries: int = 3,
+             log: Log | None = None) -> dict:
+    say = log or (lambda _m: None)
     clis = available_clis(cfg)
     # say why a preferred CLI was skipped, e.g. the host runner for agy is not reachable
     errors: dict[str, str] = {n: _missing_reason(cfg, n) for n in cfg.cli_order if n not in clis}
+    for n, why in errors.items():
+        say(f"跳过 {n}：{why}")
     if not clis:
         raise LLMError("服务器上没有可用的 AI CLI：" + "；".join(f"{k}：{v}" for k, v in errors.items()))
     for name in clis:
         delay = 5.0
-        for _ in range(max(1, retries)):
+        empty = 0
+        for attempt in range(1, max(1, retries) + 1):
+            say(f"调用 {name}{'（联网检索）' if web else ''}，第 {attempt} 次")
+            source = ""
             try:
-                text = _call_one(cfg, name, system, user, web=web)
-                return _loads_lenient(text)
+                text, source = _call_one_with_source(cfg, name, system, user, web=web)
+                info = _last_info(source)
+                try:
+                    out = _loads_lenient(text)
+                    say(f"{name} 完成（{source}，{_describe(info)}，{len(text)} 字）")
+                    return out
+                except ValueError:
+                    pass
+                # got prose instead of JSON: one cheap call without web search to reformat it
+                say(f"{name} 返回的不是 JSON（{_describe(info)}，{len(text)} 字），让它整理成 JSON")
+                fixed, _ = _call_one_with_source(
+                    cfg, name, REPAIR_SYSTEM, f"要求：\n{system}\n\n需要整理的内容：\n{text[:80000]}", web=False)
+                out = _loads_lenient(fixed)
+                say(f"{name} 整理完成")
+                return out
             except (subprocess.TimeoutExpired, httpx.TimeoutException):
-                errors[name] = "超时"
+                errors[name] = f"超过 {int(cfg.timeout)} 秒没有返回"
+                say(f"{name} 超时：{errors[name]}")
                 break  # a slow agent will not get faster; try the next CLI
             except (CLIError, ValueError, httpx.HTTPError, OSError) as e:
-                errors[name] = str(e)[:300]
+                errors[name] = str(e)[:400]
+                info = _last_info(source or "宿主机") or last_info()
+                say(f"{name} 失败（{_describe(info) or '无运行信息'}）：{errors[name]}")
                 if _is_auth_error(str(e)):
                     break
+                if "空回复" in str(e):
+                    empty += 1
+                    if empty >= 2:
+                        break  # the same prompt keeps coming back empty; try the next CLI
                 time.sleep(delay)
                 delay = min(delay * 2, 60)
     raise LLMError("AI CLI 调用失败：" + "；".join(f"{k}：{v}" for k, v in errors.items()))

@@ -106,6 +106,22 @@ def find_cached(db: Session, category: str) -> Research | None:
     return None
 
 
+MAX_LOG = 400
+
+
+def _logger(db: Session, r: Research):
+    """Run log shown on the research page (and in `docker logs cavno-shopping-api`)."""
+    def write(msg: str) -> None:
+        log.info("research %s [%s] %s", r.id, r.stage, msg)
+        entry = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "stage": r.stage, "msg": msg[:1200]}
+        data = dict(r.data or {})
+        data["log"] = (list(data.get("log") or []) + [entry])[-MAX_LOG:]
+        r.data = data
+        flag_modified(r, "data")
+        db.commit()
+    return write
+
+
 def _save(db: Session, r: Research, *, stage: str | None = None, detail: str | None = None,
           status: str | None = None, **data) -> None:
     if stage is not None:
@@ -128,11 +144,15 @@ def run_research(research_id: int, cfg: LLMConfig | None = None) -> None:
             return
         cfg = cfg or LLMConfig.from_env()
         r.model = cfg.label
+        say = _logger(db, r)
+        say(f"开始调研「{r.category}」，AI：{cfg.label}，顺序 {' → '.join(cfg.cli_order) if cfg.backend == 'cli' else cfg.model}，单次超时 {int(cfg.timeout)} 秒")
         _save(db, r, status="running", stage="definition", detail="正在确定品类关键参数和主流品牌")
         data = dict(r.data or {})
 
         if "brands" not in data:
-            out = chat_json(cfg, ROLE, DEFINE.format(category=r.category), web=True)
+            say("第 1 步：确定品类关键参数和主流品牌")
+            out = chat_json(cfg, ROLE, DEFINE.format(category=r.category), web=True, retries=2, log=say)
+            say(f"找到 {len(out.get('brands') or [])} 个主流品牌、{len((out.get('definition') or {}).get('key_params') or [])} 个关键参数")
             _save(db, r, definition=out.get("definition") or {}, brands=out.get("brands") or [],
                   marketing_sources=out.get("marketing_sources") or [])
             data = dict(r.data)
@@ -144,18 +164,22 @@ def run_research(research_id: int, cfg: LLMConfig | None = None) -> None:
             if brand in lines and not lines[brand].get("error"):
                 continue
             _save(db, r, stage=f"brand:{brand}", detail=f"正在调研第 {n}/{len(brands)} 个品牌：{brand}（系列、型号、代际、官网核验）")
+            say(f"第 2 步（{n}/{len(brands)}）：调研品牌 {brand}")
             try:
-                lines[brand] = chat_json(cfg, ROLE, BRAND.format(category=r.category, brand=brand,
+                lines[brand] = chat_json(cfg, ROLE, log=say, retries=2, user=BRAND.format(category=r.category, brand=brand,
                                                                  params="、".join(params) or "（自行判断）"), web=True)
             except Exception as e:  # noqa: BLE001 - one brand failing should not lose the rest
                 log.exception("brand research failed: %s", brand)
+                say(f"品牌 {brand} 调研失败，先跳过：{str(e)[:300]}")
                 lines[brand] = {"brand": brand, "error": str(e)[:300], "series": []}
             _save(db, r, lines=lines)
 
         _save(db, r, stage="selection", detail="正在严选候选型号")
+        say("第 3 步：根据调研结果严选候选型号")
         compact = {"definition": data.get("definition"), "brands": data.get("brands"), "lines": lines}
         sel = chat_json(cfg, ROLE, SELECT.format(category=r.category,
-                                                 research=json.dumps(compact, ensure_ascii=False)[:150_000]), web=False)
+                                                 research=json.dumps(compact, ensure_ascii=False)[:150_000]), web=False, log=say)
+        say(f"选出 {len(sel.get('candidates') or [])} 个候选型号")
         _save(db, r, selection=sel)
         _link_topic(db, r)
         _save(db, r, status="done", stage="done", detail="调研完成")
@@ -164,6 +188,7 @@ def run_research(research_id: int, cfg: LLMConfig | None = None) -> None:
         db.rollback()
         r = db.get(Research, research_id)
         if r:
+            _logger(db, r)(f"调研中断：{str(e)[:800]}")
             _save(db, r, status="failed", detail=f"调研中断：{str(e)[:400]}")
     finally:
         db.close()

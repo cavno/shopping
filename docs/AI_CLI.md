@@ -39,6 +39,13 @@ sudo docker exec -it cavno-shopping-api codex login --device-auth
 “测试连接”会用表单里的设置（不保存）给每个 CLI 发一条测试请求，并逐个显示结果。保存后立即生效，覆盖 `.env` 里的默认值；“恢复默认”回到 `.env`。
 API Key 保存在服务器数据库里，页面上只显示末四位。AI 严选需要联网检索，只能用 CLI；API 方式只用于评论去噪和总结。
 
+## 运行日志
+
+调研页的“运行日志”会逐条显示每一步调用了哪个 CLI、用了多久、几轮、失败原因（含 CLI 的 stderr，例如被拒绝的工具）。服务器端：
+`sudo docker logs -f cavno-shopping-api`（后端）和 `sudo journalctl -u purepick-ai-runner -f`（宿主机 runner，每次调用的用时、退出码、stderr）。
+
+agy 在无界面模式下会拒绝需要确认的工具。PurePick 第一次调用 agy 时，会在 rr 的 `~/.gemini/antigravity-cli/settings.json` 的 `permissions.allow` 里加上 `read_url(*)`（允许读网页），其他设置和规则不动。
+
 ## 检查
 
 ```bash

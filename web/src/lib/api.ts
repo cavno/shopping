@@ -161,6 +161,7 @@ export type Research = {
     marketing_sources?: { source: string; pattern?: string }[];
     lines?: Record<string, BrandLine>;
     selection?: { summary?: string; candidates?: Candidate[]; excluded?: { model: string; why?: string }[] };
+    log?: { at: string; stage: string; msg: string }[];
   };
 };
 

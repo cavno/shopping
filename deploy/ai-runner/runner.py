@@ -26,7 +26,7 @@ def main() -> None:
     ap.add_argument("--src", required=True, help="path to the backend source (for app/ai_cli.py)")
     args = ap.parse_args()
     sys.path.insert(0, args.src)
-    from app.ai_cli import resolve, run_cli  # noqa: PLC0415 - standard library only
+    from app.ai_cli import last_info, resolve, run_cli  # noqa: PLC0415 - standard library only
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict) -> None:
@@ -57,13 +57,18 @@ def main() -> None:
                 name, exe = req["name"], str(req.get("exe") or "")
                 if name not in ALLOWED or not resolve(name, exe):
                     return self._send(400, {"error": f"宿主机上找不到 {exe or name}"})
+                sys.stderr.write(f"ai-runner: run {name} web={bool(req.get('web'))} prompt={len(req['user'])} chars\n")
                 text = run_cli(name, req["system"], req["user"], web=bool(req.get("web")),
                                model=str(req.get("model") or ""), timeout=float(req.get("timeout") or 900), exe=exe)
-                self._send(200, {"text": text})
+                info = last_info()
+                sys.stderr.write(f"ai-runner: done {name} {info}\n")
+                self._send(200, {"text": text, "info": info})
             except subprocess.TimeoutExpired:
-                self._send(504, {"error": "超时"})
+                sys.stderr.write(f"ai-runner: timeout {last_info()}\n")
+                self._send(504, {"error": "超时", "info": last_info()})
             except Exception as e:  # noqa: BLE001
-                self._send(500, {"error": str(e)[:800]})
+                sys.stderr.write(f"ai-runner: failed {str(e)[:300]} {last_info()}\n")
+                self._send(500, {"error": str(e)[:800], "info": last_info()})
 
         def log_message(self, fmt, *a):
             sys.stderr.write("ai-runner: " + fmt % a + "\n")

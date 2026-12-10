@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 import hmac
 from contextlib import asynccontextmanager
 
@@ -25,6 +27,9 @@ async def lifespan(_app: FastAPI):
         reset_interrupted(db)
     yield
 
+
+# research/analysis progress shows up in `docker logs cavno-shopping-api`
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
 app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
 
