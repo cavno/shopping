@@ -11,7 +11,7 @@ from app.config import settings
 from app.database import SessionLocal, init_db
 from app.models import Topic
 from app.research import reset_interrupted
-from app.routers import research, topics
+from app.routers import ai, research, topics
 
 
 @asynccontextmanager
@@ -60,6 +60,7 @@ async def access_token_guard(request: Request, call_next):
 
 app.include_router(topics.router)
 app.include_router(research.router)
+app.include_router(ai.router)
 
 
 @app.get("/api/v1/health")

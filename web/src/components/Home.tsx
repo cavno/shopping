@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, getToken, Research, ResearchRow, setToken, TopicRow } from "@/lib/api";
+import { AISettingsButton } from "./AISettings";
 
 const STATUS: Record<string, string> = { queued: "排队中", running: "调研中", done: "已完成", failed: "中断" };
 const COLLECT: Record<string, string> = { none: "", pending: "等待采集评论", collecting: "正在采集评论", done: "评论已采集" };
@@ -88,6 +89,7 @@ export function Home() {
 
   return (
     <main className="wrap">
+      <div className="top-actions"><AISettingsButton onSaved={load} /></div>
       <form className="hero" onSubmit={start}>
         <h1>想买什么？</h1>
         <p className="muted">只输入品类，AI 会查主流品牌、产品系列、型号代际，并到官网核对参数，选出候选型号；再用真实评论验证。</p>
@@ -95,7 +97,9 @@ export function Home() {
           <input className="big" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="例如：新风系统、洗碗机、中央空调" autoFocus />
           <button disabled={busy || !category.trim()}>{busy ? "正在开始…" : "开始严选"}</button>
         </div>
-        {ai && !ai.llm_configured && <p className="warn">服务器上的 AI CLI 还没有登录，严选无法运行（见 docs/AI_CLI.md）。</p>}
+        {ai && !ai.llm_configured && (
+          <p className="warn">服务器上暂时没有可用的 AI，严选无法运行。<AISettingsButton onSaved={load} label="打开 AI 设置检查" /></p>
+        )}
       </form>
 
       {error && <p className="error">{error}</p>}

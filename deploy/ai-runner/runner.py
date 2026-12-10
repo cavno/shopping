@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
 import socketserver
 import subprocess
 import sys
@@ -27,7 +26,7 @@ def main() -> None:
     ap.add_argument("--src", required=True, help="path to the backend source (for app/ai_cli.py)")
     args = ap.parse_args()
     sys.path.insert(0, args.src)
-    from app.ai_cli import run_cli  # noqa: PLC0415 - standard library only
+    from app.ai_cli import resolve, run_cli  # noqa: PLC0415 - standard library only
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict) -> None:
@@ -40,19 +39,26 @@ def main() -> None:
 
         def do_GET(self):  # noqa: N802
             if self.path == "/clis":
-                return self._send(200, {"clis": [c for c in ALLOWED if shutil.which(c)]})
+                return self._send(200, {"clis": [c for c in ALLOWED if resolve(c)]})
             self._send(404, {"error": "not found"})
 
         def do_POST(self):  # noqa: N802
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+            except ValueError:
+                return self._send(400, {"error": "bad json"})
+            if self.path == "/clis":
+                # paths set in the website's AI settings; resolve() only accepts files named agy/claude/codex
+                paths = req.get("paths") or {}
+                return self._send(200, {"clis": [c for c in ALLOWED if resolve(c, str(paths.get(c) or ""))]})
             if self.path != "/run":
                 return self._send(404, {"error": "not found"})
             try:
-                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-                name = req["name"]
-                if name not in ALLOWED or not shutil.which(name):
-                    return self._send(400, {"error": f"{name} 未安装"})
+                name, exe = req["name"], str(req.get("exe") or "")
+                if name not in ALLOWED or not resolve(name, exe):
+                    return self._send(400, {"error": f"宿主机上找不到 {exe or name}"})
                 text = run_cli(name, req["system"], req["user"], web=bool(req.get("web")),
-                               model=str(req.get("model") or ""), timeout=float(req.get("timeout") or 900))
+                               model=str(req.get("model") or ""), timeout=float(req.get("timeout") or 900), exe=exe)
                 self._send(200, {"text": text})
             except subprocess.TimeoutExpired:
                 self._send(504, {"error": "超时"})
@@ -69,7 +75,7 @@ def main() -> None:
         os.unlink(args.socket)
     with Server(args.socket, Handler) as srv:
         os.chmod(args.socket, 0o666)  # the directory itself is only mounted into the PurePick API container
-        print(f"ai-runner listening on {args.socket}; CLIs: {[c for c in ALLOWED if shutil.which(c)]}", flush=True)
+        print(f"ai-runner listening on {args.socket}; CLIs: {[c for c in ALLOWED if resolve(c)]}", flush=True)
         srv.serve_forever()
 
 

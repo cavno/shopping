@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -20,13 +21,32 @@ class CLIError(RuntimeError):
 JSON_RULE = "只输出一个 JSON 对象，不要输出任何其他文字，不要用代码块包裹。"
 
 
-def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", timeout: float = 600.0) -> str:
+def resolve(name: str, exe: str = "") -> str | None:
+    """Full path of a CLI: the configured path if it is an executable named after the CLI, else PATH,
+    else the default per-user install dir (~/.local/bin)."""
+    if exe:
+        exe = os.path.expanduser(exe)
+        if os.path.basename(exe) == name and os.path.isfile(exe) and os.access(exe, os.X_OK):
+            return exe
+        return None
+    found = shutil.which(name)
+    if found:
+        return found
+    local = os.path.expanduser(f"~/.local/bin/{name}")
+    return local if os.access(local, os.X_OK) else None
+
+
+def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", timeout: float = 600.0,
+            exe: str = "") -> str:
     """Run one headless CLI call and return the model's final text."""
+    path = resolve(name, exe)
+    if not path:
+        raise CLIError(f"找不到 {exe or name}")
     system = f"{system}\n\n{JSON_RULE}"
     with tempfile.TemporaryDirectory(prefix="pp-ai-") as tmp:
         env = {**os.environ, "NO_COLOR": "1"}
         if name == "claude":
-            cmd = ["claude", "-p", "--output-format", "json", "--system-prompt", system,
+            cmd = [path, "-p", "--output-format", "json", "--system-prompt", system,
                    "--max-turns", "60" if web else "3"]
             if web:
                 cmd += ["--tools", "WebSearch,WebFetch", "--allowedTools", "WebSearch", "WebFetch"]
@@ -34,17 +54,18 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 cmd += ["--tools", ""]
             if model:
                 cmd += ["--model", model]
-            out = _run(cmd, user, tmp, env, timeout)
+            out = _run(cmd, user, tmp, env, timeout, check=False)
             try:
                 env_json = json.loads(out)
             except ValueError:
-                return out
+                raise CLIError(out.strip()[-500:] or "claude 没有输出") from None
             if env_json.get("is_error"):
-                raise CLIError(str(env_json.get("result") or env_json)[:500])
+                # e.g. "Invalid API key · Please run /login": keep only the message, not the stats
+                raise CLIError(str(env_json.get("result") or env_json.get("subtype") or "claude 调用出错")[:300])
             return str(env_json.get("result", ""))
         if name == "codex":
             last = Path(tmp) / "last.txt"
-            cmd = ["codex"] + (["--search"] if web else []) + [
+            cmd = [path] + (["--search"] if web else []) + [
                 "exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
                 "--color", "never", "-o", str(last)]
             if model:
@@ -60,7 +81,7 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 # Too long for one argument: hand the agent a file to read instead.
                 (Path(tmp) / "task.md").write_text(prompt, encoding="utf-8")
                 prompt = f"阅读当前目录下的 task.md 并严格按其中要求完成任务。{JSON_RULE}"
-            cmd = ["agy", "-p", prompt, "--output-format", "json", "--sandbox"]
+            cmd = [path, "-p", prompt, "--output-format", "json", "--sandbox"]
             if model:
                 cmd += ["--model", model]
             out = _run(cmd, None, tmp, env, timeout)
@@ -75,10 +96,10 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
     raise CLIError(f"未知 CLI：{name}")
 
 
-def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float) -> str:
+def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float, check: bool = True) -> str:
     p = subprocess.run(cmd, input=stdin, cwd=cwd, env=env, capture_output=True, text=True,
                        encoding="utf-8", timeout=timeout)
-    if p.returncode != 0:
+    if p.returncode != 0 and not (check is False and p.stdout.strip()):
         raise CLIError(f"退出码 {p.returncode}：{(p.stderr or p.stdout).strip()[-500:]}")
     return p.stdout
 
