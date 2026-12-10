@@ -100,7 +100,7 @@ def run_judge(items: list[dict], all_items: list[dict], cache_path: Path, batch_
     for it in todo:
         groups[(it.get("topic") or "", it.get("site"), it.get("kind"))].append(it)
     batches = [(k[0], g[i : i + batch_size]) for k, g in groups.items() for i in range(0, len(g), batch_size)]
-    print(f"调用模型 {cfg.model}：{len(todo)} 条，{len(batches)} 批", file=sys.stderr)
+    print(f"调用模型 {cfg.label}：{len(todo)} 条，{len(batches)} 批", file=sys.stderr)
     with cache_path.open("a") as f:
         for n, (topic, batch) in enumerate(batches, 1):
             t0 = time.time()

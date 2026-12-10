@@ -113,3 +113,28 @@ class PricePoint(Base):
     listed_price: Mapped[float | None] = mapped_column(Float, nullable=True)
     spec: Mapped[str] = mapped_column(String(200), default="")
     captured_at: Mapped[str] = mapped_column(String(40), default="")
+
+
+class Research(Base):
+    """AI 严选: from a category word to a short list of candidate models, researched on the web.
+
+    data holds each stage as it finishes so the page can show partial results:
+    {"definition": {...}, "brands": [...], "marketing_sources": [...],
+     "lines": {"品牌": {...}}, "selection": {...}}
+    """
+
+    __tablename__ = "research"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    category: Mapped[str] = mapped_column(String(200), index=True)  # as typed, trimmed
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued | running | done | failed
+    stage: Mapped[str] = mapped_column(String(40), default="")
+    status_detail: Mapped[str] = mapped_column(Text, default="")
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    model: Mapped[str] = mapped_column(String(80), default="")
+    topic_id: Mapped[int | None] = mapped_column(ForeignKey("topics.id", ondelete="SET NULL"), nullable=True)
+    # review collection by the extension: none | pending | collecting | done
+    collect_status: Mapped[str] = mapped_column(String(20), default="none")
+    collect_detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

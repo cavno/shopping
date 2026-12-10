@@ -4,11 +4,12 @@
 
 ## 一条流程
 
-1. **采集**（`extension/`，Chrome 扩展）：输入品类，扩展在你自己已登录的浏览器里慢速浏览京东/天猫商品评论和各社媒搜索结果，只记录页面本身加载的数据，遇到验证码或登录会暂停等你处理。也可以手动浏览采集。见 [docs/STEP1_采集与标注.md](docs/STEP1_采集与标注.md)。
-2. **标注（可选）**：扩展自带标注页。你标过的内容会覆盖模型判断，也会作为示例教模型你的尺度。
-3. **上传**：标注页点“上传到 PurePick”，或导出文件后在网站上传。
-4. **去噪和结论**（`backend/`）：本地信号（文字雷同、同一作者反复出现、商家样式账号、引流词、默认好评）加大模型逐条判断，然后只用“真实有用”的内容按商品总结优缺点、长期使用反馈、安装问题，并给出整体建议。每条结论都能点开看原文。见 [docs/STEP2_去噪评测.md](docs/STEP2_去噪评测.md)。
-5. **查看**（`web/`）：主题列表 → 结论页。
+1. **AI 严选**（网站首页）：只输入品类。服务器上的 AI CLI（默认 Antigravity，备用 Claude Code / Codex，用你已有的订阅，不需要 API Key）联网调研：品类关键参数 → 主流品牌（至少两类独立来源交叉确认）→ 产品系列与定位 → 型号参数与迭代代际 → 到品牌官网核对参数 → 选出 6–10 个候选型号。结果按品类缓存 30 天。见 [docs/AI_CLI.md](docs/AI_CLI.md)。
+2. **采集真实评论**（`extension/`，Chrome 扩展）：扩展领取候选型号，在你自己已登录的浏览器里慢速搜索这些型号的京东/天猫商品页和小红书、知乎、微博、抖音内容，只记录页面本身加载的数据，遇到验证码或登录会暂停等你处理，完成后自动上传。见 [docs/STEP1_采集与标注.md](docs/STEP1_采集与标注.md)。
+3. **去噪和结论**（`backend/`）：本地信号加 AI 逐条判断真伪，只用“真实有用”的内容按商品总结，并给出整体建议。每条结论都能点开看原文。见 [docs/STEP2_去噪评测.md](docs/STEP2_去噪评测.md)。
+4. **查看**（`web/`）：同一页面按阶段显示进度，结论最先显示，调研细节折叠在下面。
+
+扩展里仍保留“手动采集”和标注工具：你标过的内容会覆盖 AI 判断，也会作为示例教 AI 你的尺度。
 
 ## 本地运行
 
@@ -16,7 +17,7 @@
 # 后端
 cd backend
 uv venv .venv && uv pip install --python .venv/bin/python -e ".[dev]"
-cp ../.env.example ../.env   # 填 LLM_API_KEY（Gemini Key），可选 PUREPICK_ACCESS_TOKEN
+cp ../.env.example ../.env   # 本机装好并登录 agy / claude / codex 任意一个即可
 .venv/bin/uvicorn app.main:app --reload --port 8000
 
 # 前端（另开终端）
@@ -36,4 +37,4 @@ cd web && pnpm run build
 
 ## 部署到 `https://cavno.org/projects/shopping/`
 
-见 [docs/DEPLOY_CAVNO.md](docs/DEPLOY_CAVNO.md) 和 [deploy/deploy-cavno-shopping.sh](deploy/deploy-cavno-shopping.sh)。生产环境的 `.env` 需要填写 `LLM_API_KEY`；如果是旧版生成的 `.env`，还要把 `LLM_API_BASE_URL` 和 `LLM_MODEL` 改成 Gemini 的值（见 `.env.example`）。设置了 `PUREPICK_ACCESS_TOKEN` 后，所有接口都需要令牌，报告不会公开。
+见 [docs/DEPLOY_CAVNO.md](docs/DEPLOY_CAVNO.md) 和 [deploy/deploy-cavno-shopping.sh](deploy/deploy-cavno-shopping.sh)。AI CLI 的安装和登录见 [docs/AI_CLI.md](docs/AI_CLI.md)。设置了 `PUREPICK_ACCESS_TOKEN` 后，所有接口都需要令牌，报告不会公开。

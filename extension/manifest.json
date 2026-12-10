@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "PurePick 评论采集与标注",
-  "version": "0.4.0",
-  "description": "输入品类后，在你自己的浏览器里慢速浏览京东/天猫与小红书、知乎、微博、抖音，记录页面本身加载的评论和帖子；也可手动浏览采集。遇到验证码或登录会暂停等你处理。自带本地标注工具。",
+  "version": "0.5.0",
+  "description": "领取网站 AI 严选出的候选型号（或自己输入品类），在你自己的浏览器里慢速浏览京东/天猫与小红书、知乎、微博、抖音，记录页面本身加载的评论和帖子；也可手动浏览采集。遇到验证码或登录会暂停等你处理。自带本地标注工具。",
   "permissions": [
     "storage",
     "unlimitedStorage",
-    "tabs"
+    "tabs",
+    "alarms"
   ],
   "action": {
     "default_popup": "popup.html",

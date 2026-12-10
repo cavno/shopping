@@ -41,6 +41,15 @@ async function advance() {
   if (!job || !["discovering", "collecting"].includes(job.phase)) return;
   const step = job.steps.find((s) => s.status === "pending");
   if (!step) {
+    if (job.phase === "discovering" && job.task) {
+      const picked = autoChoose(job);
+      job.steps = [...job.steps, ...buildTaskCollectSteps(job, picked)];
+      job.phase = "collecting";
+      await log(job, `按严选型号匹配到 ${picked.length} 个商品页，开始采集评论和社媒内容。`);
+      reportTask(job, "collecting", `已匹配 ${picked.length} 个商品页，正在采集`);
+      await setJob(job);
+      return advance();
+    }
     if (job.phase === "discovering") {
       job.phase = "choosing";
       await log(job, `找到 ${job.candidates.length} 个候选商品，请勾选要采集的型号。`);
@@ -48,6 +57,7 @@ async function advance() {
       job.phase = "done";
       job.current = null;
       await log(job, "采集完成。");
+      if (job.task) await finishTask(job);
     }
     return;
   }
@@ -147,6 +157,175 @@ function buildCollectSteps(job, selected) {
   return steps;
 }
 
+// ---------------------------------------------------------------- 严选任务
+// The website's AI 严选 picks candidate models; the extension collects their reviews here.
+
+const DEFAULT_SERVER = "https://cavno.org/projects/shopping";
+
+async function server() {
+  const r = await chrome.storage.local.get(["serverUrl", "serverToken"]);
+  return { base: (r.serverUrl || DEFAULT_SERVER).replace(/\/+$/, ""), token: r.serverToken || "" };
+}
+
+async function serverFetch(path, init = {}) {
+  const { base, token } = await server();
+  const res = await fetch(`${base}/api/v1${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(token ? { "X-PurePick-Token": token } : {}) },
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.detail || `HTTP ${res.status}`);
+  return j;
+}
+
+async function checkTask() {
+  try {
+    const { task } = await serverFetch("/tasks/next");
+    await chrome.storage.local.set({ pendingTask: task || null });
+    chrome.action.setBadgeText({ text: task ? "1" : "" });
+    if (task) chrome.action.setBadgeBackgroundColor({ color: "#0b6bcb" });
+    const job = await getJob();
+    const busy = job && ["discovering", "choosing", "collecting"].includes(job.phase);
+    const { autoStartTasks } = await chrome.storage.local.get("autoStartTasks");
+    if (task && autoStartTasks && !busy && !(job && job.task && job.task.research_id === task.research_id)) {
+      await startTask(task);
+    }
+    return task || null;
+  } catch (err) {
+    return null;
+  }
+}
+
+const norm = (s) => String(s || "").toLowerCase().replace(/[^0-9a-z一-鿿]/g, "");
+
+// "云溪376" should match "海尔 云溪 洗烘套装 精华洗 376": every letter/digit run and
+// every Chinese run of the model name must appear in the title.
+function modelMatches(title, cand) {
+  const t = norm(title);
+  return [cand.model, ...(cand.aliases || [])].some((name) => {
+    const m = norm(name);
+    if (m.length < 3) return false;
+    if (t.includes(m)) return true;
+    const parts = m.match(/[0-9a-z]+|[\u4e00-\u9fff]+/g) || [];
+    return parts.length > 1 && parts.every((p) => t.includes(p));
+  });
+}
+
+function autoChoose(job) {
+  const picked = [];
+  const seen = new Set();
+  for (const step of job.steps.filter((s) => s.id.startsWith("discover:") && s.candidate !== undefined)) {
+    const cand = job.task.candidates[step.candidate];
+    const found = ((step.result && step.result.candidates) || []).filter((c) => modelMatches(c.title, cand));
+    // prefer organic results over ads; one listing per site per model is enough
+    found.sort((a, b) => (a.is_ad ? 1 : 0) - (b.is_ad ? 1 : 0));
+    const best = found.find((c) => !seen.has(c.url));
+    if (best) {
+      seen.add(best.url);
+      picked.push({ ...best, model: cand.model });
+    }
+  }
+  return picked;
+}
+
+function buildTaskDiscoverSteps(task, sites) {
+  const steps = [];
+  task.candidates.forEach((c, i) => {
+    for (const k of sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "shop")) {
+      steps.push({
+        id: `discover:${k}:${i}`,
+        candidate: i,
+        label: `${S.SITES[k].name}搜索「${c.search}」`,
+        url: S.SITES[k].searchUrl(c.search),
+        cmd: { cmd: "discover", site: k, maxScrolls: 2 },
+        status: "pending",
+      });
+    }
+  });
+  return steps;
+}
+
+function buildTaskCollectSteps(job, picked) {
+  const steps = picked.map((c) => ({
+    id: `reviews:${c.site}:${c.id}`,
+    label: `${S.SITES[c.site].name}评论：${c.model}`,
+    url: c.url,
+    cmd: { cmd: "reviews", site: c.site, cap: job.settings.capPerList },
+    status: "pending",
+  }));
+  for (const k of job.sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "social")) {
+    for (const c of job.task.candidates) {
+      steps.push({
+        id: `social:${k}:${c.search}`,
+        label: `${S.SITES[k].name}搜索「${c.search}」`,
+        url: S.SITES[k].searchUrl(c.search),
+        cmd: { cmd: "social", site: k, maxScrolls: job.settings.maxScrolls, openPosts: job.settings.openPosts },
+        status: "pending",
+      });
+    }
+  }
+  return steps;
+}
+
+async function startTask(task, sites) {
+  const old = await getJob();
+  const job = {
+    id: Date.now(),
+    keyword: task.topic,
+    task,
+    sites: sites || Object.keys(S.SITES),
+    settings: { capPerList: 120, maxScrolls: 4, openPosts: 0, extraKeywords: [] },
+    phase: "discovering",
+    steps: [],
+    candidates: [],
+    log: [],
+    tabId: old && old.tabId ? old.tabId : null,
+  };
+  job.steps = buildTaskDiscoverSteps(task, job.sites);
+  await chrome.storage.local.set({ topic: task.topic });
+  await setJob(job);
+  await log(job, `开始严选任务「${task.topic}」：${task.candidates.length} 个候选型号。`);
+  reportTask(job, "collecting", "插件正在搜索候选型号的商品页");
+  await advance();
+}
+
+function reportTask(job, status, detail) {
+  if (!job.task) return;
+  serverFetch(`/research/${job.task.research_id}/collect`, {
+    method: "POST",
+    body: JSON.stringify({ status, detail }),
+  }).catch(() => {});
+}
+
+async function finishTask(job) {
+  const data = await chrome.storage.local.get(null);
+  const items = Object.entries(data)
+    .filter(([k, v]) => k.startsWith("item:") && v.topic === job.task.topic)
+    .map(([k, v]) => {
+      const { raw, ...rest } = v;
+      return { ...rest, label: data["label:" + v.id] || null };
+    });
+  const prices = Object.entries(data).filter(([k]) => k.startsWith("price:")).map(([, v]) => v);
+  try {
+    await serverFetch(`/topics/import?analyze=true&topic=${encodeURIComponent(job.task.topic)}`, {
+      method: "POST",
+      body: JSON.stringify({ format: "purepick-dataset/v1", exported_at: new Date().toISOString(), items, prices, candidates: job.candidates }),
+    });
+    reportTask(job, "done", `${items.length} 条内容已上传`);
+    await log(job, `已上传 ${items.length} 条到 PurePick，网站正在去噪分析。`);
+    chrome.action.setBadgeText({ text: "" });
+    await chrome.storage.local.set({ pendingTask: null });
+  } catch (err) {
+    await log(job, `上传失败：${err.message}。可以在标注页手动上传。`);
+    reportTask(job, "pending", `上传失败：${err.message}`);
+  }
+}
+
+chrome.alarms.create("pp-task", { periodInMinutes: 10 });
+chrome.alarms.onAlarm.addListener((a) => a.name === "pp-task" && checkTask());
+chrome.runtime.onStartup.addListener(checkTask);
+chrome.runtime.onInstalled.addListener(checkTask);
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     const job = await getJob();
@@ -170,6 +349,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await chrome.storage.local.set({ topic: msg.keyword });
         await setJob(newJob);
         await advance();
+        sendResponse({ ok: true });
+        return;
+      }
+      case "PP_TASK_CHECK": {
+        sendResponse({ task: await checkTask() });
+        return;
+      }
+      case "PP_TASK_START": {
+        const { pendingTask } = await chrome.storage.local.get("pendingTask");
+        const task = pendingTask || (await checkTask());
+        if (!task) return sendResponse({ ok: false, error: "没有待采集的严选任务" });
+        await startTask(task, msg.sites);
         sendResponse({ ok: true });
         return;
       }
@@ -237,6 +428,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return;
     }
   })();
-  return msg && msg.type && msg.type.startsWith("PP_JOB_");
+  return msg && msg.type && (msg.type.startsWith("PP_JOB_") || msg.type.startsWith("PP_TASK_"));
 });
 
