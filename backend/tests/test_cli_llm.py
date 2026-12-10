@@ -51,7 +51,7 @@ open(out, "w").write('{"via": "codex"}')
 
 
 def test_no_cli_installed(bindir):
-    with pytest.raises(llm.LLMError, match="没有找到可用的 AI CLI"):
+    with pytest.raises(llm.LLMError, match="没有可用的 AI CLI：claude：未安装"):
         llm.chat_json(llm.LLMConfig(cli_order=["claude"]), "S", "U")
 
 
@@ -85,3 +85,19 @@ print(json.dumps({"result": '{"host": true}'}))
         assert llm.chat_json(cfg, "S", "U", web=True) == {"host": True}
     finally:
         p.terminate()
+
+
+def test_errors_name_every_cli_and_unreachable_runner(bindir, tmp_path, monkeypatch):
+    from app.config import settings
+
+    _exe(bindir, "claude", """
+import json, sys
+print(json.dumps({"is_error": True, "result": "Invalid API key · Please run /login", "usage": {"x": 1}}))
+sys.exit(1)
+""")
+    monkeypatch.setattr(settings, "ai_runner_socket", str(tmp_path / "missing.sock"))
+    with pytest.raises(llm.LLMError) as e:
+        llm.chat_json(llm.LLMConfig(cli_order=["agy", "claude"]), "S", "U")
+    msg = str(e.value)
+    assert "agy：连不上宿主机 AI runner" in msg
+    assert "claude：Invalid API key" in msg and "usage" not in msg

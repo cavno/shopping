@@ -117,9 +117,10 @@ def _call_one(name: str, system: str, user: str, *, web: bool, model: str, timeo
 
 def cli_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retries: int = 3) -> dict:
     clis = available_clis(cfg.cli_order)
+    # say why a preferred CLI was skipped, e.g. the host runner for agy is not reachable
+    errors: dict[str, str] = {n: _missing_reason(n) for n in cfg.cli_order if n not in clis}
     if not clis:
-        raise LLMError(f"服务器上没有找到可用的 AI CLI（{', '.join(cfg.cli_order)}），请先安装并登录")
-    errors: list[str] = []
+        raise LLMError("服务器上没有可用的 AI CLI：" + "；".join(f"{k}：{v}" for k, v in errors.items()))
     for name in clis:
         delay = 5.0
         for _ in range(max(1, retries)):
@@ -127,15 +128,25 @@ def cli_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retri
                 text = _call_one(name, system, user, web=web, model=cfg.cli_models.get(name, ""), timeout=cfg.timeout)
                 return _loads_lenient(text)
             except (subprocess.TimeoutExpired, httpx.TimeoutException):
-                errors.append(f"{name}: 超时")
+                errors[name] = "超时"
                 break  # a slow agent will not get faster; try the next CLI
             except (CLIError, ValueError, httpx.HTTPError, OSError) as e:
-                errors.append(f"{name}: {str(e)[:300]}")
+                errors[name] = str(e)[:300]
                 if _is_auth_error(str(e)):
                     break
                 time.sleep(delay)
                 delay = min(delay * 2, 60)
-    raise LLMError("AI CLI 调用失败：" + " | ".join(errors[-4:]))
+    raise LLMError("AI CLI 调用失败：" + "；".join(f"{k}：{v}" for k, v in errors.items()))
+
+
+def _missing_reason(name: str) -> str:
+    if name == "agy" and _runner():
+        try:
+            _runner_call("GET", "/clis")
+            return "宿主机上的 AI runner 在运行，但没有找到 agy（检查 agy 是否装在 rr 的 ~/.local/bin）"
+        except (httpx.HTTPError, CLIError, ValueError, OSError) as e:
+            return f"连不上宿主机 AI runner（{_runner()}：{str(e)[:120]}），检查 purepick-ai-runner 服务"
+    return "未安装"
 
 
 def _is_auth_error(msg: str) -> bool:

@@ -34,13 +34,14 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 cmd += ["--tools", ""]
             if model:
                 cmd += ["--model", model]
-            out = _run(cmd, user, tmp, env, timeout)
+            out = _run(cmd, user, tmp, env, timeout, check=False)
             try:
                 env_json = json.loads(out)
             except ValueError:
-                return out
+                raise CLIError(out.strip()[-500:] or "claude 没有输出") from None
             if env_json.get("is_error"):
-                raise CLIError(str(env_json.get("result") or env_json)[:500])
+                # e.g. "Invalid API key · Please run /login": keep only the message, not the stats
+                raise CLIError(str(env_json.get("result") or env_json.get("subtype") or "claude 调用出错")[:300])
             return str(env_json.get("result", ""))
         if name == "codex":
             last = Path(tmp) / "last.txt"
@@ -75,10 +76,10 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
     raise CLIError(f"未知 CLI：{name}")
 
 
-def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float) -> str:
+def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float, check: bool = True) -> str:
     p = subprocess.run(cmd, input=stdin, cwd=cwd, env=env, capture_output=True, text=True,
                        encoding="utf-8", timeout=timeout)
-    if p.returncode != 0:
+    if p.returncode != 0 and not (check is False and p.stdout.strip()):
         raise CLIError(f"退出码 {p.returncode}：{(p.stderr or p.stdout).strip()[-500:]}")
     return p.stdout
 
