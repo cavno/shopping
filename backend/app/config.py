@@ -29,9 +29,12 @@ class Settings(BaseSettings):
     # Unix socket of the host-side runner (deploy/ai-runner), for CLIs that must run on the host
     ai_runner_socket: str = ""
     ai_cli_timeout_seconds: int = 900
+    claude_path: str = ""
+    codex_path: str = ""
+    agy_path: str = ""
     claude_model: str = ""
     codex_model: str = ""
-    agy_model: str = ""
+    agy_model: str = "gemini-4-neon-high"
 
     # Only for AI_BACKEND=api: any OpenAI-compatible chat endpoint.
     llm_api_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"

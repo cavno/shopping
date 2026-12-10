@@ -14,6 +14,8 @@ services:
       DATABASE_URL: sqlite:////app/data/purepick.db
       CORS_ORIGINS: https://cavno.org,http://localhost:3000
       AI_RUNNER_SOCKET: /run/ai-runner/runner.sock
+      AGY_PATH: ${AGY_PATH:-/home/rr/.local/bin/agy}
+      AGY_MODEL: ${AGY_MODEL:-gemini-4-neon-high}
     volumes:
       - ./data:/app/data
       # CLI sign-ins (Codex device login etc.) survive rebuilds here

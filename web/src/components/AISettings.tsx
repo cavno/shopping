@@ -16,6 +16,20 @@ type Result = { name: string; ok: boolean; detail: string };
 
 const CLI_LABEL: Record<CliName, string> = { agy: "Antigravity（agy）", claude: "Claude Code（claude）", codex: "Codex（codex）" };
 const ALL: CliName[] = ["agy", "claude", "codex"];
+const CLI_MODELS: Record<CliName, string[]> = {
+  agy: [
+    "gemini-4-neon-high",
+    "gemini-4-neon-xhigh",
+    "gemini-4-neon-medium",
+    "gemini-4-neon-low",
+    "gemini-4-carbon-high",
+    "gemini-4-hydrogen-high",
+    "claude-opus-5-5-high",
+    "claude-sonnet-5-5-high",
+  ],
+  claude: ["opus", "sonnet", "haiku"],
+  codex: [],
+};
 
 // OpenAI-compatible endpoints; model names are suggestions, any name can be typed
 const PROVIDERS: Record<string, { name: string; base: string; models: string[] }> = {
@@ -135,7 +149,19 @@ function AISettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved?:
                     <td><input type="checkbox" checked={on} onChange={() => toggle(n)} /></td>
                     <td>{on ? <b>{i + 1}. </b> : null}{CLI_LABEL[n]}</td>
                     <td><input value={conf.cli[n].path} onChange={(e) => setCli(n, { path: e.target.value })} placeholder={`自动（例：/home/rr/.local/bin/${n}）`} /></td>
-                    <td><input value={conf.cli[n].model} onChange={(e) => setCli(n, { model: e.target.value })} placeholder="默认" /></td>
+                    <td>
+                      <input
+                        value={conf.cli[n].model}
+                        onChange={(e) => setCli(n, { model: e.target.value })}
+                        list={CLI_MODELS[n].length ? `pp-cli-models-${n}` : undefined}
+                        placeholder={n === "agy" ? "gemini-4-neon-high" : "默认"}
+                      />
+                      {CLI_MODELS[n].length > 0 && (
+                        <datalist id={`pp-cli-models-${n}`}>
+                          {CLI_MODELS[n].map((m) => <option key={m} value={m} />)}
+                        </datalist>
+                      )}
+                    </td>
                     <td className="nowrap">
                       <button className="link" disabled={!on || i === 0} onClick={() => move(n, -1)} title="上移">↑</button>
                       <button className="link" disabled={!on || i === conf.cli_order.length - 1} onClick={() => move(n, 1)} title="下移">↓</button>

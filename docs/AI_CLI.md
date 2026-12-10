@@ -51,5 +51,7 @@ sudo docker exec cavno-shopping-api python -m app.ai_status
 |---|---|---|
 | `AI_BACKEND` | `cli` | 设为 `api` 时改用 `LLM_API_*` 指定的 OpenAI 兼容接口 |
 | `AI_CLI_ORDER` | `agy,claude,codex` | 尝试顺序 |
-| `CLAUDE_MODEL` / `CODEX_MODEL` / `AGY_MODEL` | 空 | 指定模型，空则用 CLI 默认 |
+| `AGY_PATH` / `CLAUDE_PATH` / `CODEX_PATH` | 宿主机部署 `AGY_PATH=/home/rr/.local/bin/agy`，其余空 | 指定 CLI 可执行路径，空则自动查找 |
+| `AGY_MODEL` | `gemini-4-neon-high` | Antigravity 默认模型（可在页面下拉或自定义） |
+| `CLAUDE_MODEL` / `CODEX_MODEL` | 空 | 指定模型，空则用 CLI 默认 |
 | `AI_CLI_TIMEOUT_SECONDS` | `900` | 单次调用超时 |

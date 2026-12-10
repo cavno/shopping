@@ -16,9 +16,9 @@ def defaults() -> dict:
         "backend": (settings.ai_backend or "cli").strip().lower(),
         "cli_order": [c.strip() for c in settings.ai_cli_order.split(",") if c.strip() in CLI_NAMES] or list(CLI_NAMES),
         "cli": {
-            "agy": {"path": "", "model": settings.agy_model},
-            "claude": {"path": "", "model": settings.claude_model},
-            "codex": {"path": "", "model": settings.codex_model},
+            "agy": {"path": settings.agy_path, "model": settings.agy_model},
+            "claude": {"path": settings.claude_path, "model": settings.claude_model},
+            "codex": {"path": settings.codex_path, "model": settings.codex_model},
         },
         "cli_timeout": int(settings.ai_cli_timeout_seconds),
         "runner_socket": settings.ai_runner_socket,

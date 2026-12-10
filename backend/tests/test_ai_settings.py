@@ -50,3 +50,7 @@ def test_save_mask_and_use(client, monkeypatch):
 
     client.delete("/api/v1/ai-settings")
     assert LLMConfig.from_env().cli_paths == {}
+    assert LLMConfig.from_env().cli_models["agy"] == "gemini-4-neon-high"
+
+    monkeypatch.setattr("app.ai_settings.settings.agy_path", "/home/rr/.local/bin/agy")
+    assert LLMConfig.from_env().cli_paths == {"agy": "/home/rr/.local/bin/agy"}
