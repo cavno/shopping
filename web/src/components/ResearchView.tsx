@@ -77,6 +77,41 @@ function BrandDetail({ line }: { line: BrandLine }) {
   );
 }
 
+function fmtWait(ms: number) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)} 分 ${s % 60} 秒` : `${s} 秒`;
+}
+
+function RunLog({ r }: { r: Research }) {
+  const entries = r.data?.log || [];
+  const running = r.status === "running" || r.status === "queued";
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  if (!entries.length) return null;
+  const last = entries[entries.length - 1];
+  const waiting = running ? now - new Date(last.at).getTime() : 0;
+  const isErr = (m: string) => /失败|中断|超时：|跳过|不是 JSON/.test(m);
+  return (
+    <details className="card runlog" open={running || r.status === "failed"}>
+      <summary>
+        运行日志（{entries.length}）
+        {running && <span className="muted small">　最近一步已进行 {fmtWait(waiting)}，联网调研单步常需 3–15 分钟</span>}
+      </summary>
+      <ol className="log-lines">
+        {[...entries].reverse().map((e, i) => (
+          <li key={entries.length - i} className={isErr(e.msg) ? "bad" : ""}>
+            <span className="muted">{new Date(e.at).toLocaleTimeString("zh-CN", { hour12: false })}</span> {e.msg}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 export function ResearchView({ id }: { id: number }) {
   const [r, setR] = useState<Research | null>(null);
   const [report, setReport] = useState<Report | null>(null);
@@ -140,6 +175,7 @@ export function ResearchView({ id }: { id: number }) {
           return <li key={i} className={s.done ? "done" : current ? "current" : ""}>{s.name}</li>;
         })}
       </ol>
+      <RunLog r={r} />
       {r.status === "failed" && (
         <p className="status failed">{r.status_detail}<br />可以先在 <AISettingsButton label="AI 设置" /> 里点“测试连接”，确认可用后再点“继续调研”。</p>
       )}

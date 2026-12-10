@@ -7,6 +7,8 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 CLI_NAMES = ("agy", "claude", "codex")
@@ -18,7 +20,52 @@ class CLIError(RuntimeError):
     pass
 
 
-JSON_RULE = "只输出一个 JSON 对象，不要输出任何其他文字，不要用代码块包裹。"
+JSON_RULE = "只输出一个 JSON 对象，不要输出任何其他文字，不要用代码块包裹。最终的 JSON 直接作为你的回复正文输出，不要写入文件。"
+
+_local = threading.local()
+
+
+def last_info() -> dict:
+    """Diagnostics of the latest run_cli call in this thread (duration, exit code, stderr tail...)."""
+    return dict(getattr(_local, "info", {}) or {})
+
+
+def _set_info(**kw) -> None:
+    _local.info = {**(getattr(_local, "info", {}) or {}), **kw}
+
+
+AGY_SETTINGS = "~/.gemini/antigravity-cli/settings.json"
+# Headless agy soft-denies anything that would ask for approval. Reading web pages is what
+# research needs; nothing else is granted. Existing settings and rules are kept.
+AGY_ALLOW = ("read_url(*)",)
+
+
+def ensure_agy_permissions() -> None:
+    path = Path(os.path.expanduser(AGY_SETTINGS))
+    try:
+        conf = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if not isinstance(conf, dict):
+            return
+        perms = conf.setdefault("permissions", {})
+        allow = perms.setdefault("allow", [])
+        missing = [r for r in AGY_ALLOW if r not in allow]
+        if not missing:
+            return
+        allow.extend(missing)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(conf, ensure_ascii=False, indent=2), encoding="utf-8")
+    except (OSError, ValueError):
+        pass  # never block a call on this; the run log will show soft-denied tools
+
+
+def _written_files(tmp: str, skip: set[str]) -> str:
+    """Agents sometimes save the answer to a file instead of replying with it."""
+    for f in sorted(Path(tmp).rglob("*"), key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True):
+        if f.is_file() and f.name not in skip and f.stat().st_size < 2_000_000:
+            text = f.read_text(encoding="utf-8", errors="ignore")
+            if "{" in text:
+                return text
+    return ""
 
 
 def resolve(name: str, exe: str = "") -> str | None:
@@ -39,6 +86,7 @@ def resolve(name: str, exe: str = "") -> str | None:
 def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", timeout: float = 600.0,
             exe: str = "") -> str:
     """Run one headless CLI call and return the model's final text."""
+    _local.info = {"cli": name, "web": web}
     path = resolve(name, exe)
     if not path:
         raise CLIError(f"找不到 {exe or name}")
@@ -76,6 +124,7 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 raise CLIError("codex 没有输出结果")
             return last.read_text(encoding="utf-8")
         if name == "agy":
+            ensure_agy_permissions()
             prompt = f"{system}\n\n---\n\n{user}"
             if len(prompt.encode("utf-8")) > _MAX_ARG:
                 # Too long for one argument: hand the agent a file to read instead.
@@ -84,21 +133,19 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
             cmd = [path, "-p", prompt, "--output-format", "json", "--sandbox"]
             if model:
                 cmd += ["--model", model]
-            try:
-                out = _run(cmd, None, tmp, env, timeout)
-            except CLIError as e:
-                err_low = str(e).lower()
-                if "--sandbox" in cmd and any(
-                    k in err_low for k in ("unknown option", "unknown flag", "unrecognized", "unexpected argument")
-                ):
-                    out = _run([a for a in cmd if a != "--sandbox"], None, tmp, env, timeout)
-                else:
-                    raise
+            p = _run_full(cmd, None, tmp, env, timeout)
+            err_low = (p.stderr or "").lower()
+            if p.returncode != 0 and any(k in err_low for k in ("unknown option", "unknown flag", "unrecognized", "unexpected argument")):
+                p = _run_full([a for a in cmd if a != "--sandbox"], None, tmp, env, timeout)
+            out = p.stdout
+            text, status, turns = "", "", None
             try:
                 env_json = json.loads(out)
             except ValueError:
-                return out
+                env_json = None
+                text = out
             if isinstance(env_json, dict):
+                status, turns = str(env_json.get("status") or ""), env_json.get("num_turns")
                 sources = [env_json]
                 if isinstance(env_json.get("result"), dict):
                     sources.append(env_json["result"])
@@ -106,23 +153,50 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                     if src.get("error"):
                         err = src["error"]
                         msg = err.get("message") if isinstance(err, dict) else str(err)
-                        raise CLIError(str(msg or "agy 调用出错")[:500])
+                        _set_info(status=status, turns=turns)
+                        raise CLIError(f"agy 报错：{str(msg or status or '未知错误')[:400]}{_tail(p.stderr)}")
                     if isinstance(src.get("structured_output"), dict):
-                        return json.dumps(src["structured_output"], ensure_ascii=False)
-                    for k in ("result", "response", "text", "output", "content"):
-                        if isinstance(src.get(k), str):
-                            return src[k]
-            return out
+                        text = json.dumps(src["structured_output"], ensure_ascii=False)
+                        break
+                    for k in ("response", "result", "text", "output", "content"):
+                        if isinstance(src.get(k), str) and src[k].strip():
+                            text = src[k]
+                            break
+                    if text:
+                        break
+            if not text.strip():
+                text = _written_files(tmp, {"task.md"})
+                if text:
+                    _set_info(note="回复为空，结果取自 agy 写入的文件")
+            _set_info(status=status, turns=turns, out_chars=len(text))
+            if not text.strip():
+                raise CLIError(f"agy 返回了空回复（状态 {status or '未知'}，{turns if turns is not None else '?'} 轮，退出码 {p.returncode}）{_tail(p.stderr)}")
+            return text
     raise CLIError(f"未知 CLI：{name}")
 
 
-def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float, check: bool = True) -> str:
+def _tail(stderr: str | None, n: int = 400) -> str:
+    t = (stderr or "").strip()
+    return f"；stderr：{t[-n:]}" if t else ""
+
+
+def _run_full(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float) -> subprocess.CompletedProcess:
     kwargs: dict = dict(cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", timeout=timeout)
     if stdin is None:
         kwargs["stdin"] = subprocess.DEVNULL
     else:
         kwargs["input"] = stdin
-    p = subprocess.run(cmd, **kwargs)
+    t0 = time.monotonic()
+    try:
+        p = subprocess.run(cmd, **kwargs)
+    finally:
+        _set_info(seconds=round(time.monotonic() - t0, 1))
+    _set_info(exit_code=p.returncode, stderr=(p.stderr or "").strip()[-600:])
+    return p
+
+
+def _run(cmd: list[str], stdin: str | None, cwd: str, env: dict, timeout: float, check: bool = True) -> str:
+    p = _run_full(cmd, stdin, cwd, env, timeout)
     if p.returncode != 0 and not (check is False and p.stdout.strip()):
         raise CLIError(f"退出码 {p.returncode}：{(p.stderr or p.stdout).strip()[-500:]}")
     return p.stdout

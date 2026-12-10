@@ -162,3 +162,39 @@ open(out, "w").write('{"ok": true, "from": "host-codex"}')
     finally:
         p.terminate()
 
+
+
+def test_agy_empty_reply_logs_and_falls_back(bindir, tmp_path):
+    _exe(bindir, "agy", """
+import json, sys
+print("Tool read_url soft-denied (needs approval)", file=sys.stderr)
+print(json.dumps({"status": "DONE", "num_turns": 4, "response": ""}))
+""")
+    _exe(bindir, "claude", """
+import json, sys
+sys.stdin.read()
+print(json.dumps({"is_error": False, "result": "好的，结果如下：品牌有甲和乙。"}))
+""")
+    lines = []
+    cfg = llm.LLMConfig(cli_order=["agy", "claude"])
+    calls = {"n": 0}
+    import app.denoise.llm as m
+    real = m._call_one_with_source
+
+    def spy(cfg, name, system, user, *, web):
+        calls["n"] += 1
+        if name == "claude" and system == m.REPAIR_SYSTEM:
+            return '{"brands": ["甲", "乙"]}', "本机"
+        return real(cfg, name, system, user, web=web)
+
+    import pytest as _p
+    mp = _p.MonkeyPatch()
+    mp.setattr(m, "_call_one_with_source", spy)
+    mp.setattr(m.time, "sleep", lambda s: None)
+    try:
+        assert llm.chat_json(cfg, "S", "U", web=True, log=lines.append) == {"brands": ["甲", "乙"]}
+    finally:
+        mp.undo()
+    text = "\n".join(lines)
+    assert "agy 失败" in text and "soft-denied" in text and "4 轮" in text
+    assert "claude 返回的不是 JSON" in text and "claude 整理完成" in text

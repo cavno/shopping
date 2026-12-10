@@ -82,3 +82,22 @@ def test_resume_keeps_finished_stages(client, monkeypatch):
     got = client.get(f"/api/v1/research/{r['id']}").json()
     assert got["status"] == "done"
     assert len(CALLS) == 2  # 乙牌 (it failed before) + selection; definition and 甲牌 reused
+
+
+def test_run_log_records_steps_and_failure(client, monkeypatch):
+    def boom(cfg, system, user, web=False, log=None, **kw):
+        if log:
+            log("调用 agy（联网检索），第 1 次")
+        if "严选出 6–10 个候选型号" in user:
+            raise RuntimeError("AI CLI 调用失败：agy：agy 返回了空回复（状态 DONE，3 轮，退出码 0）")
+        return fake_chat_json(cfg, system, user, web=web)
+
+    monkeypatch.setattr(research_mod, "chat_json", boom)
+    r = client.post("/api/v1/research", json={"category": "净水器"}).json()
+    got = client.get(f"/api/v1/research/{r['id']}").json()
+    msgs = [e["msg"] for e in got["data"]["log"]]
+    assert got["status"] == "failed"
+    assert any(m.startswith("开始调研「净水器」") for m in msgs)
+    assert "第 3 步：根据调研结果严选候选型号" in msgs
+    assert "调用 agy（联网检索），第 1 次" in msgs
+    assert "空回复" in msgs[-1] and msgs[-1].startswith("调研中断")

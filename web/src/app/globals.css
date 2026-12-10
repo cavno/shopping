@@ -137,3 +137,7 @@ button.secondary { background: #fff; color: var(--accent); }
   .form-table tr { display: grid; grid-template-columns: auto 1fr auto; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line); }
   .form-table td:nth-child(3), .form-table td:nth-child(4) { grid-column: 1 / -1; }
 }
+.runlog summary { font-weight: 600; }
+.log-lines { list-style: none; padding: 0; margin: 8px 0 0; max-height: 320px; overflow-y: auto; font-size: 13px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.log-lines li { padding: 3px 0; border-bottom: 1px dashed var(--line); white-space: pre-wrap; word-break: break-all; }
+.log-lines li.bad { color: var(--bad); }
