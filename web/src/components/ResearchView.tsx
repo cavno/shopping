@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, BrandLine, Candidate, Report, Research } from "@/lib/api";
 import { AISettingsButton } from "./AISettings";
+import { DeleteTopicButton } from "./DeleteTopic";
 
 const CONF: Record<string, string> = { high: "证据充分", medium: "证据一般", low: "证据较弱" };
 
@@ -167,6 +168,9 @@ export function ResearchView({ id }: { id: number }) {
         {r.model ? ` · ${r.model}` : ""}
         {r.status === "failed" && <> · <button className="link" onClick={resume}>继续调研</button></>}
         {r.status === "done" && <> · <button className="link muted" onClick={fresh}>重新调研</button></>}
+        {r.status !== "queued" && r.status !== "running" && (
+          <> · <DeleteTopicButton researchId={r.id} name={r.category} onDeleted={() => { location.href = location.pathname; }} label="删除主题" /></>
+        )}
       </div>
 
       <ol className="stepper">

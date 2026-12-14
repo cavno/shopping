@@ -4,6 +4,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.cleanup import StillRunning, preview, purge
 from app.database import get_db
 from app.models import Research
 from app import research as rs
@@ -68,11 +69,21 @@ def resume(rid: int, db: Session = Depends(get_db)) -> dict:
     return {"started": True}
 
 
+@router.get("/research/{rid}/delete-preview")
+def delete_preview(rid: int, db: Session = Depends(get_db)) -> dict:
+    """What deleting this topic would remove, for the confirmation dialog."""
+    r = _get(db, rid)
+    return preview(db, category=r.category)
+
+
 @router.delete("/research/{rid}")
 def delete(rid: int, db: Session = Depends(get_db)) -> dict:
-    db.delete(_get(db, rid))
-    db.commit()
-    return {"deleted": True}
+    """Delete the whole topic: every run of this category, the collected reviews, conclusions and logs."""
+    r = _get(db, rid)
+    try:
+        return {"deleted": True, **purge(db, category=r.category)}
+    except StillRunning as e:
+        raise HTTPException(409, str(e)) from e
 
 
 # ---- review collection by the browser extension ----

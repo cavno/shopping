@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.cleanup import StillRunning, deleted_since, preview, purge
 from app.config import settings
 from app.database import get_db
 from app.models import Item, Topic
@@ -92,8 +94,23 @@ def items(topic_id: int, label: str | None = None, product_key: str | None = Non
     return {"total": len(rows), "items": [item_view(it) for it in rows[offset : offset + limit]]}
 
 
+@router.get("/topics/{topic_id}/delete-preview")
+def delete_preview(topic_id: int, db: Session = Depends(get_db)) -> dict:
+    _topic(db, topic_id)
+    return preview(db, topic_ids={topic_id})
+
+
 @router.delete("/topics/{topic_id}")
 def delete_topic(topic_id: int, db: Session = Depends(get_db)) -> dict:
-    db.delete(_topic(db, topic_id))
-    db.commit()
-    return {"deleted": True}
+    """Delete the topic with all its data, and every 严选 run of the same name."""
+    _topic(db, topic_id)
+    try:
+        return {"deleted": True, **purge(db, topic_ids={topic_id})}
+    except StillRunning as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@router.get("/deleted-topics")
+def deleted_topics(since: datetime | None = None, db: Session = Depends(get_db)) -> dict:
+    """For the extension: topic names deleted after `since`, so it can drop its local copies."""
+    return {"deleted": deleted_since(db, since), "now": datetime.now(timezone.utc).isoformat()}

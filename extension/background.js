@@ -178,8 +178,63 @@ async function serverFetch(path, init = {}) {
   return j;
 }
 
+// ---------------------------------------------------------------- 删除同步
+// Topics deleted on the website: drop this browser's copy of what was collected for
+// them (items, their labels, prices) and stop a collection job still working on one.
+
+const ts = (v) => {
+  const t = Date.parse(v || "");
+  return Number.isNaN(t) ? 0 : t;
+};
+
+async function purgeDeleted(deleted) {
+  const job = await getJob();
+  const cutoffs = new Map();
+  for (const d of deleted) {
+    let cutoff = ts(d.deleted_at);
+    // a job started before the delete keeps capturing under the old name until it stops
+    if (job && job.task && job.task.topic === d.name && job.id <= cutoff) cutoff = Date.now();
+    cutoffs.set(d.name, Math.max(cutoffs.get(d.name) || 0, cutoff));
+  }
+  const data = await chrome.storage.local.get(null);
+  const remove = [];
+  for (const [k, v] of Object.entries(data)) {
+    if (!v || typeof v !== "object" || !(k.startsWith("item:") || k.startsWith("price:"))) continue;
+    const cutoff = cutoffs.get(v.topic);
+    if (cutoff === undefined || ts(v.captured_at) > cutoff) continue;
+    remove.push(k);
+    if (k.startsWith("item:")) remove.push("label:" + v.id);
+  }
+  if (remove.length) await chrome.storage.local.remove(remove);
+
+  if (job && job.task && cutoffs.has(job.task.topic) && !job.deleted) {
+    job.deleted = true;
+    if (["discovering", "choosing", "collecting"].includes(job.phase)) {
+      job.phase = "stopped";
+      if (job.tabId) chrome.tabs.sendMessage(job.tabId, { type: "PP_CMD", cmd: "stop" }).catch(() => {});
+    }
+    await log(job, `主题「${job.task.topic}」已在网站上删除：已停止采集，并清除了本机缓存的 ${remove.filter((k) => k.startsWith("item:")).length} 条内容。`);
+  }
+  const { pendingTask } = await chrome.storage.local.get("pendingTask");
+  if (pendingTask && cutoffs.has(pendingTask.topic)) {
+    await chrome.storage.local.set({ pendingTask: null });
+    chrome.action.setBadgeText({ text: "" });
+  }
+  return remove.length;
+}
+
+async function syncDeletions() {
+  const { deletionsSince } = await chrome.storage.local.get("deletionsSince");
+  const q = deletionsSince ? `?since=${encodeURIComponent(deletionsSince)}` : "";
+  const { deleted } = await serverFetch(`/deleted-topics${q}`);
+  if (!deleted || !deleted.length) return;
+  await purgeDeleted(deleted);
+  await chrome.storage.local.set({ deletionsSince: deleted[deleted.length - 1].deleted_at });
+}
+
 async function checkTask() {
   try {
+    await syncDeletions().catch(() => {});
     const { task } = await serverFetch("/tasks/next");
     await chrome.storage.local.set({ pendingTask: task || null });
     chrome.action.setBadgeText({ text: task ? "1" : "" });
@@ -298,6 +353,10 @@ function reportTask(job, status, detail) {
 }
 
 async function finishTask(job) {
+  // the topic may have been deleted on the website while we were collecting
+  await syncDeletions().catch(() => {});
+  const cur = await getJob();
+  if (cur && cur.id === job.id && cur.deleted) return;
   const data = await chrome.storage.local.get(null);
   const items = Object.entries(data)
     .filter(([k, v]) => k.startsWith("item:") && v.topic === job.task.topic)

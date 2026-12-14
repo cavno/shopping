@@ -24,6 +24,8 @@ def build_engine(database_url: str | None = None):
             cursor.execute("PRAGMA synchronous=NORMAL;")
             cursor.execute("PRAGMA foreign_keys=ON;")
             cursor.execute("PRAGMA busy_timeout=5000;")
+            # deleted topics are overwritten on disk, not just unlinked (personal data)
+            cursor.execute("PRAGMA secure_delete=ON;")
             cursor.close()
 
         return eng

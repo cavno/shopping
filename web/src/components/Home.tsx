@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, getToken, Research, ResearchRow, setToken, TopicRow } from "@/lib/api";
 import { AISettingsButton } from "./AISettings";
+import { DeleteTopicButton } from "./DeleteTopic";
 
 const STATUS: Record<string, string> = { queued: "排队中", running: "调研中", done: "已完成", failed: "中断" };
 const COLLECT: Record<string, string> = { none: "", pending: "等待采集评论", collecting: "正在采集评论", done: "评论已采集" };
@@ -117,6 +118,7 @@ export function Home() {
                   {COLLECT[r.collect_status] ? ` · ${COLLECT[r.collect_status]}` : ""}
                 </span>
                 <span className="muted small list-date">{r.created_at.slice(5, 10)}</span>
+                <DeleteTopicButton researchId={r.id} name={r.category} onDeleted={load} className="link danger row-del" />
               </Link>
             ))}
           </div>
@@ -131,6 +133,8 @@ export function Home() {
               <Link key={t.id} href={`/?topic=${t.id}`} className="list-row">
                 <span className="list-name">{t.name}</span>
                 <span className="muted small">{t.products} 个商品 · 真实有用 {t.useful} 条 · 噪音 {t.noise} 条</span>
+                <span className="list-date" />
+                <DeleteTopicButton topicId={t.id} name={t.name} onDeleted={load} className="link danger row-del" />
               </Link>
             ))}
           </div>
