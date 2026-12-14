@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DeleteTopicButton } from "./DeleteTopic";
 import { useCallback, useEffect, useState } from "react";
 import { api, NOISE_NAMES, Point, Product, Report } from "@/lib/api";
 import { Evidence, EvidenceQuery } from "./Evidence";
@@ -126,7 +127,13 @@ export function ReportView({ topicId }: { topicId: number }) {
 
   return (
     <main className="wrap">
-      <nav><Link href="/">← 全部主题</Link></nav>
+      <nav className="row" style={{ justifyContent: "space-between" }}>
+        <Link href="/">← 全部主题</Link>
+        {rep.topic.status !== "running" && (
+          <DeleteTopicButton topicId={rep.topic.id} name={rep.topic.name} label="删除主题"
+            onDeleted={() => { location.href = location.pathname; }} />
+        )}
+      </nav>
       <header className="page-head">
         <h1>{rep.topic.name}</h1>
         <p className="funnel">
