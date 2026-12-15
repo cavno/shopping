@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 import httpx
 
 GEMINI_OPENAI_BASE = "https://generativelanguage.googleapis.com/v1beta/openai"
-from app.ai_cli import AGY_DEFAULT_MODELS, CLI_NAMES, CLIError, discover_agy_models, last_info, resolve, run_cli
+from app.ai_cli import AGY_DEFAULT_MODELS, CLI_NAMES, CLIError, CLITimeout, discover_agy_models, last_info, resolve, run_cli
 
 
 class LLMError(RuntimeError):
@@ -86,6 +86,8 @@ def _runner_call(cfg: LLMConfig, method: str, path: str, body: dict | None = Non
         if r.status_code != 200:
             if path == "/run":
                 _host_info.last = data.get("info") or {}
+                if r.status_code == 504 or data.get("timeout"):
+                    raise CLITimeout(data.get("error") or "超时")
             raise CLIError(data.get("error") or f"HTTP {r.status_code}")
         return data
 
@@ -197,8 +199,12 @@ def _describe(info: dict) -> str:
         bits.append(f"用时 {info['seconds']} 秒")
     if info.get("turns") is not None:
         bits.append(f"{info['turns']} 轮")
+    if info.get("steps"):
+        bits.append(f"{info['steps']} 步")
     if info.get("status"):
         bits.append(f"状态 {info['status']}")
+    if info.get("version"):
+        bits.append(f"agy {info['version']}")
     if info.get("note"):
         bits.append(str(info["note"]))
     if info.get("tools"):
@@ -238,9 +244,11 @@ def cli_json(cfg: LLMConfig, system: str, user: str, *, web: bool = False, retri
                 out = _loads_lenient(fixed)
                 say(f"{name} 整理完成")
                 return out
-            except (subprocess.TimeoutExpired, httpx.TimeoutException):
-                errors[name] = f"超过 {int(cfg.timeout)} 秒没有返回"
-                say(f"{name} 超时：{errors[name]}")
+            except (subprocess.TimeoutExpired, httpx.TimeoutException, CLITimeout) as e:
+                detail = str(e) if isinstance(e, CLITimeout) and str(e) != "超时" else ""
+                errors[name] = (detail or f"超过 {int(cfg.timeout)} 秒没有返回")[:600]
+                info = _last_info(source or "宿主机") or last_info()
+                say(f"{name} 超时（{_describe(info) or '无运行信息'}）：{errors[name]}")
                 break  # a slow agent will not get faster; try the next CLI
             except (CLIError, ValueError, httpx.HTTPError, OSError) as e:
                 errors[name] = str(e)[:400]

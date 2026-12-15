@@ -51,6 +51,10 @@ class CLIError(RuntimeError):
     pass
 
 
+class CLITimeout(CLIError):
+    """The CLI did not finish in time; the message says how far it got."""
+
+
 NO_SHELL = "不要运行任何终端（shell）命令；查资料只用你内置的网页搜索和网页读取工具。"
 JSON_RULE = "只输出一个 JSON 对象，不要输出任何其他文字，不要用代码块包裹。最终的 JSON 直接作为你的回复正文输出，不要写入文件。"
 
@@ -248,39 +252,8 @@ def run_cli(name: str, system: str, user: str, *, web: bool, model: str = "", ti
                 raise CLIError("codex 没有输出结果")
             return last.read_text(encoding="utf-8")
         if name == "agy":
-            rules = agy_rules(AGY_DEFAULT_COMMANDS if agy_commands is None else agy_commands)
-            ensure_agy_permissions(rules)
-            rules_note = f"；已放行（{AGY_SETTINGS}）：{'、'.join(rules)}"
-            prompt = f"{system}\n{NO_SHELL}\n\n---\n\n{user}"
-            if len(prompt.encode("utf-8")) > _MAX_ARG:
-                # Too long for one argument: hand the agent a file to read instead.
-                (Path(tmp) / "task.md").write_text(prompt, encoding="utf-8")
-                prompt = f"阅读当前目录下的 task.md 并严格按其中要求完成任务。{JSON_RULE}"
-            # stream-json shows each tool call, so a denied command can be named in the run log
-            cmd = [path, "-p", prompt, "--output-format", "stream-json", "--sandbox"]
-            if agy_skip_permissions:
-                # explicit opt-in from the AI settings dialog: approves every tool, shell included
-                cmd.append("--dangerously-skip-permissions")
-            if model:
-                cmd += ["--model", model]
-            p = _run_full(cmd, None, tmp, env, timeout)
-            err_low = (p.stderr or "").lower()
-            if p.returncode != 0 and any(k in err_low for k in ("unknown option", "unknown flag", "unrecognized", "unexpected argument")):
-                p = _run_full([a for a in cmd if a != "--sandbox"], None, tmp, env, timeout)
-            text, status, turns, error, tools = parse_agy_output(p.stdout)
-            if tools:
-                _set_info(tools=tools[-6:])
-            if error:
-                _set_info(status=status, turns=turns)
-                raise CLIError(f"agy 报错：{error[:400]}{_tools_note(tools)}{_tail(p.stderr)}")
-            if not text.strip():
-                text = _written_files(tmp, {"task.md"})
-                if text:
-                    _set_info(note="回复为空，结果取自 agy 写入的文件")
-            _set_info(status=status, turns=turns, out_chars=len(text))
-            if not text.strip():
-                raise CLIError(f"agy 返回了空回复（状态 {status or '未知'}，{turns if turns is not None else '?'} 轮，退出码 {p.returncode}）{_tools_note(tools)}{rules_note}{_tail(p.stderr)}")
-            return text
+            return _run_agy(path, system, user, tmp, env, timeout=timeout, model=model,
+                            agy_commands=agy_commands, agy_skip_permissions=agy_skip_permissions)
     raise CLIError(f"未知 CLI：{name}")
 
 
@@ -298,39 +271,94 @@ def _walk(o):
             yield from _walk(v)
 
 
-def parse_agy_output(stdout: str) -> tuple[str, str, int | None, str, list[str]]:
-    """Read agy's --output-format json (one envelope) or stream-json (one event per line).
-    Returns (reply text, status, turns, error, tool calls seen as short strings)."""
-    events = []
+def _agy_events(stdout: str) -> list[dict]:
+    """Decode agy's stdout: NDJSON (stream-json) or one envelope (json).
+
+    Real stream-json events nest their payload under the event name, e.g.
+    {"event": "result", "result": {"status": ..., "response": ...}} and
+    {"event": "step_update", "step_update": {"step_type": ..., "text_delta": ...}}.
+    The payload is merged up so older flat shapes and the real one read alike."""
+    raw: list = []
     for line in (stdout or "").splitlines():
         line = line.strip()
         if not line:
             continue
         try:
-            events.append(json.loads(line))
+            raw.append(json.loads(line))
         except ValueError:
+            if line.startswith("AGY_ERROR"):
+                raw.append({"event": "agy_error", "error": line[len("AGY_ERROR"):].strip(" :")})
             continue
-    if not events:
+    if not raw and (stdout or "").strip():
         try:
-            events = [json.loads(stdout)]
+            raw = [json.loads(stdout)]
         except ValueError:
-            return (stdout or ""), "", None, "", []
-    text, status, turns, error, chunks, tools = "", "", None, "", [], []
-    for ev in events:
+            return []
+    events = []
+    for ev in raw:
         if not isinstance(ev, dict):
             continue
-        status = str(ev.get("status") or status)
-        turns = ev.get("num_turns", turns)
+        kind = str(ev.get("event") or ev.get("type") or "")
+        payload = ev.get(kind) if kind else None
+        if isinstance(payload, dict):
+            ev = {**{k: v for k, v in ev.items() if k != kind}, **payload, "_kind": kind}
+        else:
+            ev = {**ev, "_kind": kind}
+        events.append(ev)
+    return events
+
+
+def parse_agy_stream(stdout: str) -> dict:
+    """Everything the run log needs from agy's output.
+
+    Keys: text, status, turns, error, tools (short strings), steps (count of agent steps),
+    got_result (a final result event/envelope was seen), finished_reason, last_step."""
+    events = _agy_events(stdout)
+    out: dict = {"text": "", "status": "", "turns": None, "error": "", "tools": [], "steps": 0,
+                 "got_result": False, "finished_reason": "", "last_step": "", "is_json": bool(events)}
+    if not events:
+        out["text"] = stdout or ""
+        return out
+    chunks: list[str] = []
+    step_ids: set = set()
+    tools: list[str] = []
+    for ev in events:
+        kind = ev["_kind"].lower()
+        if kind == "result" or ("status" in ev and ("response" in ev or "num_turns" in ev)):
+            out["got_result"] = True
+        if ev.get("status"):
+            out["status"] = str(ev["status"])
+        if ev.get("num_turns") is not None:
+            out["turns"] = ev["num_turns"]
+        if ev.get("finished_reason"):
+            out["finished_reason"] = str(ev["finished_reason"])
         err = ev.get("error")
-        if err:
-            error = str(err.get("message") if isinstance(err, dict) else err)
+        if err and kind != "step_update":
+            out["error"] = str(err.get("message") if isinstance(err, dict) else err)
         if isinstance(ev.get("structured_output"), dict):
-            text = json.dumps(ev["structured_output"], ensure_ascii=False)
+            out["text"] = json.dumps(ev["structured_output"], ensure_ascii=False)
         for k in ("response", "result"):
             if isinstance(ev.get(k), str) and ev[k].strip():
-                text = ev[k]
-        etype = str(ev.get("type") or ev.get("event") or "").lower()
-        if any(t in etype for t in ("message", "assistant", "text", "delta", "content")):
+                out["text"] = ev[k]
+        if kind == "step_update":
+            step_ids.add(ev.get("step_index"))
+            stype = str(ev.get("step_type") or "")
+            if stype and stype != "user_input":
+                out["last_step"] = stype + (f"（{ev['tool_name']}）" if ev.get("tool_name") else "")
+            if isinstance(ev.get("text_delta"), str) and stype in ("", "agent_response"):
+                chunks.append(ev["text_delta"])
+            info = ev.get("tool_info")
+            if isinstance(info, dict) and info.get("name"):
+                arg = info.get("parameters")
+                arg_s = arg if isinstance(arg, str) else json.dumps(arg, ensure_ascii=False) if arg else ""
+                t = f"{info['name']}: {arg_s[:160]}" if arg_s else str(info["name"])
+                terr = info.get("error")
+                if isinstance(terr, dict) and (terr.get("message") or terr.get("type")):
+                    t += f"（失败：{str(terr.get('message') or terr.get('type'))[:120]}）"
+                tools.append(t)
+            continue
+        # older / flat shapes
+        if any(t in kind for t in ("message", "assistant", "text", "delta", "content")):
             for k in ("text", "delta", "content"):
                 if isinstance(ev.get(k), str):
                     chunks.append(ev[k])
@@ -340,9 +368,217 @@ def parse_agy_output(stdout: str) -> tuple[str, str, int | None, str, list[str]]
             if name and arg is not None:
                 arg_s = arg if isinstance(arg, str) else json.dumps(arg, ensure_ascii=False)
                 tools.append(f"{name}: {arg_s[:160]}")
-    if not text.strip() and chunks:
-        text = "".join(chunks)
-    return text, status, turns, error, list(dict.fromkeys(tools))
+    step_ids.discard(None)
+    out["steps"] = len(step_ids)
+    if not out["text"].strip() and chunks:
+        out["text"] = "".join(chunks)
+    # a tool can report the same call on several step updates
+    out["tools"] = list(dict.fromkeys(tools))
+    return out
+
+
+def parse_agy_output(stdout: str) -> tuple[str, str, int | None, str, list[str]]:
+    """(reply text, status, turns, error, tool calls) from agy's json / stream-json output."""
+    r = parse_agy_stream(stdout)
+    return r["text"], r["status"], r["turns"], r["error"], r["tools"]
+
+
+_AGY_VERSION: dict[str, str] = {}
+
+
+def agy_version(path: str) -> str:
+    """`agy --version`, cached per path; '' when it cannot be read."""
+    if path in _AGY_VERSION:
+        return _AGY_VERSION[path]
+    v = ""
+    try:
+        p = subprocess.run([path, "--version"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=8, check=False)
+        m = re.search(r"\d+\.\d+\.\d+", (p.stdout or "") + (p.stderr or ""))
+        v = m.group(0) if m else ""
+    except (OSError, subprocess.SubprocessError):
+        v = ""
+    _AGY_VERSION[path] = v
+    return v
+
+
+# After agy prints its result, give it this long to exit by itself (agy < 1.5.5 can stay up
+# on a stuck background task until the caller kills it).
+AGY_RESULT_GRACE = 10.0
+# Ask agy to stop itself this long before our own deadline, so it still prints a result.
+AGY_PRINT_TIMEOUT_MARGIN = 20.0
+
+
+def _kill_group(p: subprocess.Popen) -> None:
+    import signal  # noqa: PLC0415
+
+    for sig, wait in ((signal.SIGTERM, 3.0), (signal.SIGKILL, 3.0)):
+        try:
+            os.killpg(p.pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            return
+        try:
+            p.wait(timeout=wait)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def _is_result_line(line: str) -> bool:
+    line = line.strip()
+    if not line.startswith("{"):
+        return False
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return False
+    return isinstance(ev, dict) and (ev.get("event") == "result" or ev.get("type") == "result")
+
+
+def _stream_agy(cmd: list[str], cwd: str, env: dict, timeout: float) -> tuple[str, str, int | None, str]:
+    """Run agy, reading stdout as it comes. Returns (stdout, stderr, exit code, how it ended):
+    'exit' (exited by itself), 'lingered' (printed its result but did not exit, killed),
+    'timeout' (our deadline passed, killed)."""
+    t0 = time.monotonic()
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                         start_new_session=True)  # own process group: kill agy and its helpers together
+    out: list[str] = []
+    err: list[str] = []
+    got_result = threading.Event()
+
+    def read_out() -> None:
+        for line in p.stdout:  # type: ignore[union-attr]
+            out.append(line)
+            if _is_result_line(line):
+                got_result.set()
+
+    def read_err() -> None:
+        for line in p.stderr:  # type: ignore[union-attr]
+            err.append(line)
+            if len(err) > 400:
+                del err[:200]
+
+    readers = [threading.Thread(target=read_out, daemon=True), threading.Thread(target=read_err, daemon=True)]
+    for t in readers:
+        t.start()
+    ended = "exit"
+    deadline = t0 + timeout
+    while True:
+        try:
+            p.wait(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if got_result.is_set():
+            try:
+                p.wait(timeout=AGY_RESULT_GRACE)
+            except subprocess.TimeoutExpired:
+                _kill_group(p)
+                ended = "lingered"
+            break
+        if time.monotonic() >= deadline:
+            _kill_group(p)
+            ended = "timeout"
+            break
+    for t in readers:
+        t.join(timeout=5)
+    stderr = "".join(err)
+    _set_info(seconds=round(time.monotonic() - t0, 1), exit_code=p.returncode, stderr=stderr.strip()[-600:])
+    return "".join(out), stderr, p.returncode, ended
+
+
+_UNKNOWN_FLAG = ("unknown option", "unknown flag", "unrecognized", "unexpected argument", "flag provided but not defined")
+
+
+def _run_agy(path: str, system: str, user: str, tmp: str, env: dict, *, timeout: float, model: str,
+             agy_commands: list[str] | None, agy_skip_permissions: bool) -> str:
+    rules = agy_rules(AGY_DEFAULT_COMMANDS if agy_commands is None else agy_commands)
+    ensure_agy_permissions(rules)
+    rules_note = f"；已放行（{AGY_SETTINGS}）：{'、'.join(rules)}"
+    version = agy_version(path)
+    ver_note = f"；agy 版本 {version or '未知'}"
+    if version:
+        _set_info(version=version)
+    prompt = f"{system}\n{NO_SHELL}\n\n---\n\n{user}"
+    if len(prompt.encode("utf-8")) > _MAX_ARG:
+        # Too long for one argument: hand the agent a file to read instead.
+        (Path(tmp) / "task.md").write_text(prompt, encoding="utf-8")
+        prompt = f"阅读当前目录下的 task.md 并严格按其中要求完成任务。{JSON_RULE}"
+    # stream-json: progress arrives as it happens, so a timeout can still say how far agy got,
+    # and a denied tool can be named in the run log.
+    cmd = [path, "-p", prompt, "--output-format", "stream-json", "--sandbox"]
+    print_timeout = int(timeout - AGY_PRINT_TIMEOUT_MARGIN)
+    if print_timeout >= 30:
+        cmd += ["--print-timeout", f"{print_timeout}s"]
+    if agy_skip_permissions:
+        # explicit opt-in from the AI settings dialog: approves every tool, shell included
+        cmd.append("--dangerously-skip-permissions")
+    if model:
+        cmd += ["--model", model]
+    stdout, stderr, code, ended = _stream_agy(cmd, tmp, env, timeout)
+    if code not in (0, None) and any(k in (stderr or "").lower() for k in _UNKNOWN_FLAG):
+        # older agy: drop the optional flags and try once more
+        cmd = [a for a in cmd if a != "--sandbox"]
+        if "--print-timeout" in cmd:
+            i = cmd.index("--print-timeout")
+            del cmd[i:i + 2]
+        stdout, stderr, code, ended = _stream_agy(cmd, tmp, env, timeout)
+    r = parse_agy_stream(stdout)
+    text, status, turns, tools = r["text"], r["status"], r["turns"], r["tools"]
+    _set_info(status=status, turns=turns, steps=r["steps"])
+    if tools:
+        _set_info(tools=tools[-6:])
+    if ended == "lingered":
+        _set_info(note=f"agy 输出结果后没有自己退出，已结束它{'（agy 1.5.5 起已修复，可升级）' if version and _ver(version) < (1, 5, 5) else ''}")
+    progress = _agy_progress(r)
+    if ended == "timeout" or r["finished_reason"] == "print_timeout" or (code == 3 and not text.strip()):
+        if text.strip() and r["got_result"] and r["finished_reason"] != "print_timeout":
+            return text
+        raise CLITimeout(f"超过 {int(timeout)} 秒没有完成（{progress}）{_timeout_hint(r)}{ver_note}{_tail(stderr)}")
+    if r["error"]:
+        raise CLIError(f"agy 报错：{r['error'][:400]}{_tools_note(tools)}{ver_note}{_tail(stderr)}")
+    if not text.strip():
+        text = _written_files(tmp, {"task.md"})
+        if text:
+            _set_info(note="回复为空，结果取自 agy 写入的文件")
+    _set_info(out_chars=len(text))
+    if not text.strip():
+        why = ""
+        if not r["is_json"]:
+            why = "；agy 的标准输出里一行 JSON 也没有" + ("" if stdout.strip() else "（完全是空的）") + \
+                  "，多半是 agy 在无终端时的已知问题或登录失效：在宿主机上以 rr 运行 agy-login.sh 里的测试命令确认"
+        elif not r["got_result"]:
+            why = "；agy 没有输出最终结果（result）就退出了"
+        elif status == "SUCCESS" and not tools:
+            why = "；agy 报告成功但回复是空的（agy 的已知问题，重试通常就好）"
+        raise CLIError(f"agy 返回了空回复（状态 {status or '未知'}，{turns if turns is not None else '?'} 轮，"
+                       f"退出码 {code}）{why}{_tools_note(tools)}{rules_note}{ver_note}{_tail(stderr)}")
+    return text
+
+
+def _ver(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def _agy_progress(r: dict) -> str:
+    if not r["is_json"]:
+        return "agy 没有输出任何进度"
+    bits = [f"agy 已进行 {r['steps']} 步"]
+    if r["last_step"]:
+        bits.append(f"最后在做：{r['last_step']}")
+    if r["tools"]:
+        bits.append(f"最近的工具调用：{' | '.join(r['tools'][-3:])}")
+    return "，".join(bits)
+
+
+def _timeout_hint(r: dict) -> str:
+    if not r["is_json"]:
+        return ("；agy 一直没有输出，可能卡在启动或登录（钥匙串未解锁），"
+                "在宿主机上以 rr 运行 agy-login.sh 里的测试命令看看是否能很快返回")
+    if r["tools"] or r["steps"] > 2:
+        return "；agy 还在检索，可以在 ⚙ AI 设置里调大单次超时，或换更快的模型"
+    return ""
 
 
 def _tools_note(tools: list[str]) -> str:

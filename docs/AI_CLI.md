@@ -46,6 +46,22 @@ API Key 保存在服务器数据库里，页面上只显示末四位。AI 严选
 
 agy 在无界面模式下会拒绝需要确认的工具。PurePick 调用 agy 时，会在 rr 的 `~/.gemini/antigravity-cli/settings.json` 的 `permissions.allow` 里加上 `read_url(*)` 和 AI 设置里“Antigravity 可以执行的命令”（默认 `command(curl)`、`command(wget)`），其他设置和规则不动。也可以在 AI 设置里勾选完全放开权限（`--dangerously-skip-permissions`），但不推荐：网页内容可能诱导它在服务器上执行任意命令。
 
+### agy 超时或空回复时
+
+PurePick 用 `agy -p "…" --output-format stream-json --print-timeout <单次超时-20>s` 调用 agy，stdin 关闭，边运行边读输出：
+看到最终的 `result` 事件后，agy 若 10 秒内不退出（agy 1.5.5 之前的已知问题）会被结束，结果照常使用；超时时，错误信息会写出 agy 已进行几步、最后调用了什么工具、agy 版本。
+
+在宿主机上以 rr 手动复现（与 runner 相同的环境）：
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+agy --version
+agy update            # 建议 1.5.5 或更新
+cd /tmp && time agy -p '只回复 {"ok": true}' --output-format stream-json --print-timeout 120s < /dev/null
+```
+
+最后一行应是 `{"event":"result","result":{"status":"SUCCESS","response":"{\"ok\": true}",…}}`。若什么都不输出或一直不返回，多半是没登录或钥匙串没解锁：重新运行 `agy-login.sh`。
+
 ## 检查
 
 ```bash
