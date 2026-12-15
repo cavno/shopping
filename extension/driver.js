@@ -235,18 +235,65 @@
     return { added: added() - stepStart };
   }
 
-  async function social(siteKey, maxScrolls, openPosts) {
+  // ---- relevance (see relevance.js) ----
+  const R = window.PurePickRelevance;
+  const tally = () => window.__ppRelTally || null; // kept up to date by bridge.js
+  // The search-result card around a button, so we only expand/open relevant ones.
+  // Most specific selectors first: closest() with one combined list would stop at any nearer <li>.
+  const CARD_SELECTORS = [".SearchResult-Card", ".ContentItem", ".List-item", "section.note-item",
+    "[data-e2e='search_video-item']", "article", "[class*='Card']", "[class*='card']", "li"];
+  function cardText(el) {
+    for (const sel of CARD_SELECTORS) {
+      const card = el.closest(sel);
+      if (card && (card.innerText || "").trim().length > 8) return card.innerText;
+    }
+    return "";
+  }
+  function relevantCard(el, relCtx) {
+    if (!relCtx) return true;
+    const text = cardText(el) || el.innerText || "";
+    if (!text) return true;
+    return R.judge(text, relCtx).keep;
+  }
+
+  async function social(siteKey, maxScrolls, openPosts, relRaw) {
     const cfg = S.SITES[siteKey];
+    const rel = relRaw ? R.makeContext(relRaw) : null;
     await sleep(rand(2000, 4000));
     await waitIfBlocked();
     const start = added();
-    for (let i = 0; i < maxScrolls && !stopped; i++) {
+    let earlyStop = "";
+    let skipped = 0;
+    const checkEarly = () => {
+      const t = tally();
+      if (rel && t && !earlyStop) earlyStop = R.shouldStop(t);
+      return earlyStop;
+    };
+    const status = () => {
+      const t = tally();
+      return `${cfg.name}搜索结果：已记录 ${added() - start} 条${t && t.dropped ? `，忽略 ${t.dropped} 条无关` : ""}`;
+    };
+    checkEarly(); // the first screen loaded before we were told to start
+    for (let i = 0; i < maxScrolls && !stopped && !earlyStop; i++) {
       await scrollOnce();
       await waitIfBlocked();
-      progress(`${cfg.name}搜索结果：已记录 ${added() - start} 条`);
+      progress(status());
+      checkEarly();
     }
+    if (earlyStop) progress(`${earlyStop}（平台宽泛匹配），跳过「${rel.label}」`);
     window.scrollTo({ top: 0, behavior: "smooth" });
     await sleep(1500);
+    const finish = () => {
+      const t = tally();
+      return {
+        added: added() - start,
+        ...(t ? { seen: t.seen, dropped: t.dropped, dropped_samples: t.dropped_samples } : {}),
+        ...(earlyStop ? { early_stop: earlyStop } : {}),
+        ...(skipped ? { skipped_cards: skipped } : {}),
+      };
+    };
+    // nothing relevant on the page: don't open or expand anything
+    if (earlyStop && (!tally() || tally().kept === 0)) return finish();
 
     // zhihu: expand answers and open comment lists in place
     if (cfg.expandText || cfg.commentText) {
@@ -256,6 +303,10 @@
         const btn = findByText([...(cfg.expandText || []), ...(cfg.commentText || [])], { exclude: used });
         if (!btn) break;
         used.add(btn);
+        if (!relevantCard(btn, rel)) {
+          skipped++;
+          continue;
+        }
         await click(btn);
         if ((cfg.commentText || []).some((re) => re.test(btn.innerText.trim()))) n++;
         await waitIfBlocked();
@@ -271,6 +322,10 @@
           if (opened >= openPosts || stopped) break;
           if (seen.has(card) || !visible(card)) continue;
           seen.add(card);
+          if (!relevantCard(card, rel)) {
+            skipped++;
+            continue;
+          }
           const before = location.href;
           await click(card);
           await waitIfBlocked();
@@ -287,7 +342,7 @@
         if (opened) break;
       }
     }
-    return { added: added() - start };
+    return finish();
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -309,7 +364,7 @@
       try {
         if (msg.cmd === "discover") result = await discover(msg.site, msg.maxScrolls || 3);
         else if (msg.cmd === "reviews") result = await shopReviews(msg.site, msg.cap || 120);
-        else if (msg.cmd === "social") result = await social(msg.site, msg.maxScrolls || 8, msg.openPosts || 5);
+        else if (msg.cmd === "social") result = await social(msg.site, msg.maxScrolls || 8, msg.openPosts ?? 5, msg.rel || null);
       } catch (err) {
         result = { error: String(err) };
       }

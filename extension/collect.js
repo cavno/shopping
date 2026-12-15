@@ -95,6 +95,7 @@ $("start").addEventListener("click", async () => {
       capPerList: Number($("capPerList").value) || 120,
       maxScrolls: Number($("maxScrolls").value) || 8,
       openPosts: Number($("openPosts").value) || 0,
+      filterBroad: $("filterBroad").checked,
       extraKeywords: extra,
     },
   });
@@ -136,6 +137,7 @@ $("taskStart").addEventListener("click", async () => {
 });
 
 $("autoStart").addEventListener("change", (e) => chrome.storage.local.set({ autoStartTasks: e.target.checked }));
+$("filterBroad").addEventListener("change", (e) => chrome.storage.local.set({ filterBroad: e.target.checked }));
 
 $("saveServer").addEventListener("click", () => {
   chrome.storage.local.set(
@@ -144,9 +146,10 @@ $("saveServer").addEventListener("click", () => {
   );
 });
 
-chrome.storage.local.get(["pendingTask", "autoStartTasks", "serverUrl", "serverToken"], (r) => {
+chrome.storage.local.get(["pendingTask", "autoStartTasks", "filterBroad", "serverUrl", "serverToken"], (r) => {
   renderTask(r.pendingTask);
   $("autoStart").checked = !!r.autoStartTasks;
+  $("filterBroad").checked = r.filterBroad !== false;
   $("serverUrl").value = r.serverUrl || "https://cavno.org/projects/shopping";
   $("serverToken").value = r.serverToken || "";
 });

@@ -219,6 +219,8 @@ def collect_task(r: Research) -> dict:
         "research_id": r.id,
         "topic": r.category,
         "topic_id": r.topic_id,
+        # other names of the category, so the extension can tell broad-match search results apart
+        "category_names": [n for n in [((r.data or {}).get("definition") or {}).get("name")] if n and n != r.category],
         "candidates": [{"brand": c.get("brand", ""), "model": c.get("model", ""),
                         "aliases": c.get("aliases") or [],
                         "search": c.get("search") or f"{c.get('brand', '')} {c.get('model', '')}".strip()}
