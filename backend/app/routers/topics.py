@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.cleanup import StillRunning, deleted_since, preview, purge
 from app.config import settings
 from app.database import get_db
-from app.models import Item, Topic
+from app.models import DeletedTopic, Item, Topic
 from app.pipeline import build_report, effective, import_export, item_view, start_analysis
 
 router = APIRouter(prefix="/api/v1", tags=["topics"])
@@ -40,9 +40,20 @@ def list_topics(db: Session = Depends(get_db)) -> list[dict]:
     return out
 
 
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
 @router.post("/topics/import")
 def import_data(data: dict = Body(...), analyze: bool = Query(True), topic: str | None = Query(None),
-                db: Session = Depends(get_db)) -> dict:
+                started_at: datetime | None = Query(None), db: Session = Depends(get_db)) -> dict:
+    # The extension uploads a collection job's items as it goes and again when it resumes after an
+    # interruption. If the topic was deleted on the website after that job started, a late upload
+    # must not bring it back.
+    if topic and started_at:
+        gone = db.get(DeletedTopic, topic.strip()[:200])
+        if gone and _aware(gone.deleted_at) >= _aware(started_at):
+            raise HTTPException(409, "这个主题在采集开始后已在网站上删除，不再接收它的内容")
     try:
         result = import_export(db, data, topic)
     except ValueError as e:
