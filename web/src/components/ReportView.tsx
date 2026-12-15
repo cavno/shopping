@@ -43,7 +43,7 @@ function ProductCard({ p, rank, why, onCite }: { p: Product; rank?: number; why?
           <div className="muted small">
             {p.site_name}
             {p.shop ? ` · ${p.shop}` : ""}
-            {!p.price_info && p.price ? ` · 搜索页价格 ¥${p.price}` : ""}
+            {!p.price_info && p.price ? ` · 搜索页价格 ${p.currency === "USD" ? "$" : "¥"}${p.price}` : ""}
           </div>
           {p.price_info && (
             <div className="price small">

@@ -50,6 +50,7 @@ export type Product = {
   title: string;
   shop: string;
   price: number | null;
+  currency?: string;
   url: string;
   total: number;
   useful: number;
@@ -105,6 +106,10 @@ export type Item = {
   reason: string;
   facts: string[];
   by_user: boolean;
+  // English reviews (Amazon/eBay): content/append_content are the Chinese translation, original_* the English text
+  lang?: string;
+  original_content?: string;
+  original_append?: string;
 };
 
 export type TopicRow = {
@@ -121,6 +126,7 @@ export type TopicRow = {
 
 export const SITE_NAMES: Record<string, string> = {
   jd: "京东", tmall: "天猫", taobao: "淘宝", xiaohongshu: "小红书", zhihu: "知乎", weibo: "微博", douyin: "抖音",
+  amazon: "美国亚马逊", ebay: "eBay",
 };
 export const LABEL_NAMES: Record<string, string> = {
   useful: "真实有用", thin: "信息量低", noise: "营销噪音", irrelevant: "无关", pending: "待判断",
@@ -135,7 +141,12 @@ export type ModelInfo = {
 };
 export type Series = { series: string; positioning?: string; price_band?: string; generations?: { gen?: string; year?: string; changes?: string }[]; models?: ModelInfo[] };
 export type BrandLine = { brand: string; official_site?: string; series?: Series[]; notes?: string; error?: string };
-export type Candidate = { brand: string; series?: string; model: string; aliases?: string[]; positioning?: string; price_band?: string; why?: string; watch?: string[]; search?: string };
+export type EnglishName = {
+  brand?: string; model?: string; aliases?: string[]; search?: string; sold_overseas?: boolean;
+  same_hardware?: "same" | "different" | "unknown"; differences?: string; evidence?: { source?: string; url?: string }[];
+  confidence?: string;
+};
+export type Candidate = { brand: string; series?: string; model: string; aliases?: string[]; positioning?: string; price_band?: string; why?: string; watch?: string[]; search?: string; en?: EnglishName };
 
 export type Research = {
   id: number;

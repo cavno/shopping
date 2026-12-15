@@ -61,7 +61,10 @@ def resume(rid: int, db: Session = Depends(get_db)) -> dict:
         return {"started": False, "detail": "已经在调研中"}
     if r.status == "done":
         data = dict(r.data or {})
-        data.pop("selection", None)  # re-select only
+        cands = (data.get("selection") or {}).get("candidates") or []
+        # runs from before English names existed: keep the selection, only look up the English names
+        if not cands or all("en" in c for c in cands):
+            data.pop("selection", None)  # re-select only
         r.data = data
     r.status, r.status_detail = "queued", "排队中"
     db.commit()

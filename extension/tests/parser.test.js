@@ -148,3 +148,14 @@ test("Tmall rate.detaillist (real shape): follow-up, images, likes, sku", () => 
   assert.equal(r.sku, "SF250-Z（无风管直吹）");
   assert.equal(r.repeat_buyer, false);
 });
+
+test("page context for Amazon and eBay", () => {
+  const a = pageContext("https://www.amazon.com/product-reviews/B0ABCDE123/?pageNumber=2", "t");
+  assert.equal(a.site, "amazon");
+  assert.equal(a.item_id, "B0ABCDE123");
+  assert.equal(pageContext("https://www.amazon.com/Some-Name/dp/B0ABCDE123/ref=x", "").item_id, "B0ABCDE123");
+  assert.equal(pageContext("https://www.amazon.com/s?k=dyson+tp07", "").keyword, "dyson tp07");
+  const e = pageContext("https://www.ebay.com/itm/Dyson-TP07/234567890123?x=1", "");
+  assert.equal(e.site, "ebay");
+  assert.equal(e.item_id, "234567890123");
+});

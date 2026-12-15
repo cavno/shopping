@@ -15,12 +15,19 @@ from app.denoise.features import compute_signals
 from app.denoise.judge import GOLD_TO_LABEL, judge_batch
 from app.denoise.llm import LLMConfig
 from app.denoise.summarize import summarize_product, summarize_topic
+from app.denoise.translate import translate_items
 from app.models import Item, PricePoint, Product, Topic
 
 log = logging.getLogger("purepick")
-SITE_NAMES = {"jd": "京东", "tmall": "天猫", "taobao": "淘宝", "xiaohongshu": "小红书", "zhihu": "知乎", "weibo": "微博", "douyin": "抖音"}
-SHOP_SITES = {"jd", "tmall", "taobao"}
-EXTRA_FIELDS = ("user_followers", "user_verified_reason", "platform_ad_flag", "comments_count", "collects", "repeat_buyer", "score")
+SITE_NAMES = {"jd": "京东", "tmall": "天猫", "taobao": "淘宝", "xiaohongshu": "小红书", "zhihu": "知乎", "weibo": "微博", "douyin": "抖音",
+              "amazon": "美国亚马逊", "ebay": "eBay"}
+SHOP_SITES = {"jd", "tmall", "taobao", "amazon", "ebay"}
+# sites whose prices are not in RMB
+CURRENCY = {"amazon": "USD", "ebay": "USD"}
+EXTRA_FIELDS = ("user_followers", "user_verified_reason", "platform_ad_flag", "comments_count", "collects", "repeat_buyer", "score",
+                "lang", "verified_purchase", "vine", "title")
+# translations made on the server; kept on re-import while the original text is unchanged
+SERVER_EXTRA = ("content_zh", "append_zh")
 
 
 # ---------------- import ----------------
@@ -103,6 +110,8 @@ def import_export(db: Session, data: dict, topic_name: str | None = None) -> dic
         existing = db.get(Item, (raw_it["id"], t.id))
         if existing:
             changed = existing.content != fields["content"] or existing.append_content != fields["append_content"]
+            if not changed:
+                fields["extra"].update({k: v for k, v in (existing.extra or {}).items() if k in SERVER_EXTRA})
             for k, v in fields.items():
                 setattr(existing, k, v)
             if changed:
@@ -191,6 +200,11 @@ def analyze_topic(topic_id: int, rejudge: bool = False) -> None:
             return
         cfg = LLMConfig.from_env()
         items = list(db.scalars(select(Item).where(Item.topic_id == topic_id)))
+        # English reviews (Amazon/eBay) are translated first, so the judge, the summaries
+        # and the page all work in Chinese; the English original stays in content
+        translated = translate_items(cfg, items, progress=lambda m: _set_status(db, t, "running", m), commit=db.commit)
+        if translated:
+            log.info("topic %s: translated %s English reviews", topic_id, translated)
         if rejudge:
             for it in items:
                 it.label = None
@@ -231,8 +245,14 @@ def analyze_topic(topic_id: int, rejudge: bool = False) -> None:
             pts = list(db.scalars(select(PricePoint).where(PricePoint.topic_id == topic_id, PricePoint.product_key == p.key)
                                   .order_by(PricePoint.day)))
             price = pts[-1].final_price if pts else p.price
-            product_briefs.append({"product_key": p.key, "商品": p.title, "平台": SITE_NAMES.get(p.site, p.site),
-                                   "到手价": price, "有用评论数": len(useful), "总结": p.summary})
+            brief = {"product_key": p.key, "商品": p.title, "平台": SITE_NAMES.get(p.site, p.site),
+                     "到手价": price, "有用评论数": len(useful), "总结": p.summary}
+            if p.site in CURRENCY:
+                # overseas listing: price is in USD and the reviews are translated from English
+                brief["到手价"] = None
+                brief["海外标价"] = f"{p.price} {CURRENCY[p.site]}" if p.price else None
+                brief["说明"] = "海外平台的英文评论（已翻译），海外版可能与国内版有差别，价格不可与人民币直接比较"
+            product_briefs.append(brief)
 
         _set_status(db, t, "running", "正在生成选购建议")
         stats = noise_stats(items)
@@ -272,9 +292,16 @@ def noise_stats(items: list[Item]) -> dict:
 
 def item_view(it: Item) -> dict:
     lab, nt = effective(it)
+    extra = it.extra or {}
+    zh = extra.get("content_zh")
+    translated = {"lang": extra.get("lang") or "", "original_content": it.content if zh else "",
+                  "original_append": it.append_content if zh else ""}
     return {
+        **translated,
         "id": it.id, "site": it.site, "kind": it.kind, "product_key": it.product_key, "user": it.user,
-        "date": it.date, "content": it.content, "append_content": it.append_content, "append_days": it.append_days,
+        "date": it.date, "content": zh or it.content,
+        "append_content": (extra.get("append_zh") or it.append_content) if zh else it.append_content,
+        "append_days": it.append_days,
         "sku": it.sku, "likes": it.likes, "image_count": it.image_count, "page_url": it.page_url,
         "label": lab, "noise_type": nt, "reason": it.reason, "facts": it.facts or [],
         "by_user": it.human_label is not None,
@@ -303,7 +330,7 @@ def build_report(db: Session, t: Topic) -> dict:
         total = sum(c.values())
         products.append({
             "key": p.key, "site": p.site, "site_name": SITE_NAMES.get(p.site, p.site), "title": p.title,
-            "shop": p.shop, "price": p.price, "url": p.url, "total": total, "useful": c.get("useful", 0),
+            "shop": p.shop, "price": p.price, "currency": CURRENCY.get(p.site, "CNY"), "url": p.url, "total": total, "useful": c.get("useful", 0),
             "noise": c.get("noise", 0), "noise_ratio": round(c.get("noise", 0) / total, 2) if total else None,
             "followups": followups.get(p.key, 0), "summary": p.summary,
             "price_info": {

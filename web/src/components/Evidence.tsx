@@ -61,6 +61,13 @@ export function Evidence({ topicId, query, onClose }: { topicId: number; query: 
             {it.append_content && (
               <p className="item-append"><b>追评{it.append_days ? `（${it.append_days} 天后）` : ""}：</b>{it.append_content}</p>
             )}
+            {it.original_content && (
+              <details className="small">
+                <summary className="muted">AI 翻译，看英文原文</summary>
+                <p className="item-text" lang="en">{it.original_content}</p>
+                {it.original_append && <p className="item-append" lang="en">{it.original_append}</p>}
+              </details>
+            )}
             {it.reason && !it.by_user && <p className="item-reason">判断理由：{it.reason}</p>}
             {it.page_url && <a className="small" href={it.page_url} target="_blank" rel="noreferrer">来源页面</a>}
           </div>

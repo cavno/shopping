@@ -17,6 +17,7 @@ function steps(r: Research, report: Report | null) {
     { name: "品类要点与主流品牌", done: !!d.brands },
     { name: `系列、型号与官网核验${brands.length ? `（${doneBrands}/${brands.length}）` : ""}`, done: !!d.selection || (brands.length > 0 && doneBrands === brands.length) },
     { name: "严选候选型号", done: !!d.selection },
+    { name: "核对海外英文名", done: !!d.selection?.candidates?.length && d.selection.candidates.every((c) => !!c.en) },
     { name: "插件采集真实评论", done: r.collect_status === "done" },
     { name: "去噪并给出结论", done: analyzed },
   ];
@@ -35,6 +36,19 @@ function CandidateCard({ c, i }: { c: Candidate; i: number }) {
       {c.why && <p className="why">{c.why}</p>}
       {c.watch && c.watch.length > 0 && (
         <div className="small"><span className="muted">要用评论验证：</span>{c.watch.join("；")}</div>
+      )}
+      {c.en && (
+        <div className="small">
+          <span className="muted">海外（Amazon/eBay）：</span>
+          {c.en.search ? (
+            <>
+              <b>{c.en.search}</b>
+              {c.en.same_hardware === "different" && <span className="warn">（与国内版不同{c.en.differences ? `：${c.en.differences}` : ""}）</span>}
+              {c.en.confidence && <span className="muted"> · {CONF[c.en.confidence] || c.en.confidence}</span>}
+              {(c.en.evidence || []).map((e, k) => e.url ? <a key={k} href={e.url} target="_blank" rel="noreferrer" className="src">{e.source || `来源${k + 1}`}</a> : null)}
+            </>
+          ) : <span className="muted">没查到海外在售的同款，不采集英文评论</span>}
+        </div>
       )}
     </article>
   );
@@ -167,6 +181,9 @@ export function ResearchView({ id }: { id: number }) {
         {r.status === "done" ? `调研于 ${r.updated_at.slice(0, 10)}` : r.status_detail}
         {r.model ? ` · ${r.model}` : ""}
         {r.status === "failed" && <> · <button className="link" onClick={resume}>继续调研</button></>}
+        {r.status === "done" && !!sel?.candidates?.length && sel.candidates.some((c) => !c.en) && (
+          <> · <button className="link" onClick={resume}>查海外英文名并采集 Amazon/eBay 评论</button></>
+        )}
         {r.status === "done" && <> · <button className="link muted" onClick={fresh}>重新调研</button></>}
         {r.status !== "queued" && r.status !== "running" && (
           <> · <DeleteTopicButton researchId={r.id} name={r.category} onDeleted={() => { location.href = location.pathname; }} label="删除主题" /></>
@@ -196,7 +213,7 @@ export function ResearchView({ id }: { id: number }) {
           <h2>候选型号</h2>
           {sel.summary && <p>{sel.summary}</p>}
           {r.collect_status === "pending" && (
-            <p className="status running">下一步：打开装了 PurePick 插件的 Chrome，插件会自动领取这些型号，去京东、天猫和社交媒体采集评论（遇到验证码或登录会提醒你）。</p>
+            <p className="status running">下一步：打开装了 PurePick 插件的 Chrome，插件会自动领取这些型号，去京东、天猫、社交媒体{sel.candidates.some((c) => c.en?.search) ? "，以及 Amazon、eBay（英文评论会自动翻译成中文）" : ""}采集评论（遇到验证码或登录会提醒你）。</p>
           )}
           {r.collect_status === "collecting" && <p className="status running">插件正在采集：{r.collect_detail}</p>}
           {r.collect_status === "done" && !conclusion && <p className="status running">评论已采集（{r.collect_detail}），正在去噪分析。</p>}

@@ -2,8 +2,9 @@
 // Runs a collection job the user starts from collect.html: opens pages one by
 // one in a dedicated window and tells driver.js what to do there. State lives
 // in chrome.storage.local so the job survives the service worker restarting.
-importScripts("sites.js");
+importScripts("sites.js", "intl.js");
 const S = self.PurePickSites;
+const I = self.PurePickIntl;
 
 const rand = (a, b) => Math.round(a + Math.random() * (b - a));
 
@@ -119,28 +120,58 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
-function buildDiscoverSteps(keyword, sites) {
+// Amazon/eBay are searched with the English keyword (manual jobs) or the AI-verified
+// English model name (严选 tasks); without one they are skipped.
+function buildDiscoverSteps(keyword, sites, keywordEn) {
   return sites
-    .filter((k) => S.SITES[k] && S.SITES[k].kind === "shop")
-    .map((k) => ({
-      id: `discover:${k}`,
-      label: `${S.SITES[k].name}搜索「${keyword}」`,
-      url: S.SITES[k].searchUrl(keyword),
-      cmd: { cmd: "discover", site: k, maxScrolls: 4 },
+    .filter((k) => S.SITES[k] && S.SITES[k].kind === "shop" && (!S.isIntl(k) || keywordEn))
+    .map((k) => {
+      const kw = S.isIntl(k) ? keywordEn : keyword;
+      return {
+        id: `discover:${k}`,
+        label: `${S.SITES[k].name}搜索「${kw}」`,
+        url: S.SITES[k].searchUrl(kw),
+        cmd: { cmd: "discover", site: k, maxScrolls: 4 },
+        status: "pending",
+      };
+    });
+}
+
+// Review steps for one product listing. Amazon: the review list, then the critical ones.
+// eBay: the item page, which leads to the product's review list.
+function reviewSteps(c, label, cap) {
+  const cfg = S.SITES[c.site];
+  if (c.site === "amazon") {
+    return cfg.reviewUrls(c.id).map((r, i) => ({
+      id: `reviews:amazon:${c.id}:${i}`,
+      label: `${cfg.name}${r.label}：${label}`,
+      url: r.url,
+      cmd: { cmd: "intlReviews", site: "amazon", productId: c.id, cap: i ? Math.round(cap / 2) : cap, listLabel: r.label },
       status: "pending",
     }));
+  }
+  if (c.site === "ebay") {
+    return [{
+      id: `reviews:ebay:${c.id}`,
+      label: `${cfg.name}评论：${label}`,
+      url: cfg.productUrl(c.id),
+      cmd: { cmd: "intlReviews", site: "ebay", productId: c.id, cap, maxPages: 10 },
+      status: "pending",
+    }];
+  }
+  return [{
+    id: `reviews:${c.site}:${c.id}`,
+    label: `${cfg.name}评论：${label}`,
+    url: c.url,
+    cmd: { cmd: "reviews", site: c.site, cap },
+    status: "pending",
+  }];
 }
 
 function buildCollectSteps(job, selected) {
   const steps = [];
   for (const c of job.candidates.filter((c) => selected.includes(c.url))) {
-    steps.push({
-      id: `reviews:${c.site}:${c.id}`,
-      label: `${S.SITES[c.site].name}评论：${c.title.slice(0, 30)}`,
-      url: c.url,
-      cmd: { cmd: "reviews", site: c.site, cap: job.settings.capPerList },
-      status: "pending",
-    });
+    steps.push(...reviewSteps(c, c.title.slice(0, 30), job.settings.capPerList));
   }
   const socialKeywords = [...new Set([job.keyword, ...(job.settings.extraKeywords || [])].map((kw) => S.socialQuery(job.keyword, kw)))];
   for (const k of job.sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "social")) {
@@ -271,9 +302,14 @@ function autoChoose(job) {
   const seen = new Set();
   for (const step of job.steps.filter((s) => s.id.startsWith("discover:") && s.candidate !== undefined)) {
     const cand = job.task.candidates[step.candidate];
-    const found = ((step.result && step.result.candidates) || []).filter((c) => modelMatches(c.title, cand));
-    // prefer organic results over ads; one listing per site per model is enough
-    found.sort((a, b) => (a.is_ad ? 1 : 0) - (b.is_ad ? 1 : 0));
+    const site = step.cmd.site;
+    let found = ((step.result && step.result.candidates) || []).filter((c) =>
+      S.isIntl(site) ? I.englishMatches(c.title, cand.en) : modelMatches(c.title, cand));
+    // eBay: only catalog products ("N product ratings") have product reviews
+    if (site === "ebay") found = found.filter((c) => Number(c.reviews) > 0);
+    // prefer organic results over ads, then the listing with the most reviews; one listing per site per model
+    const n = (c) => Number(String(c.reviews || "").replace(/[^\d]/g, "")) || 0;
+    found.sort((a, b) => (a.is_ad ? 1 : 0) - (b.is_ad ? 1 : 0) || (S.isIntl(site) ? n(b) - n(a) : 0));
     const best = found.find((c) => !seen.has(c.url));
     if (best) {
       seen.add(best.url);
@@ -287,11 +323,14 @@ function buildTaskDiscoverSteps(task, sites) {
   const steps = [];
   task.candidates.forEach((c, i) => {
     for (const k of sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "shop")) {
+      // Amazon/eBay only for candidates the AI found an overseas English name for
+      const kw = S.isIntl(k) ? c.en && c.en.search : c.search;
+      if (!kw) continue;
       steps.push({
         id: `discover:${k}:${i}`,
         candidate: i,
-        label: `${S.SITES[k].name}搜索「${c.search}」`,
-        url: S.SITES[k].searchUrl(c.search),
+        label: `${S.SITES[k].name}搜索「${kw}」`,
+        url: S.SITES[k].searchUrl(kw),
         cmd: { cmd: "discover", site: k, maxScrolls: 2 },
         status: "pending",
       });
@@ -301,13 +340,7 @@ function buildTaskDiscoverSteps(task, sites) {
 }
 
 function buildTaskCollectSteps(job, picked) {
-  const steps = picked.map((c) => ({
-    id: `reviews:${c.site}:${c.id}`,
-    label: `${S.SITES[c.site].name}评论：${c.model}`,
-    url: c.url,
-    cmd: { cmd: "reviews", site: c.site, cap: job.settings.capPerList },
-    status: "pending",
-  }));
+  const steps = picked.flatMap((c) => reviewSteps(c, c.model, job.settings.capPerList));
   for (const k of job.sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "social")) {
     for (const c of job.task.candidates) {
       steps.push({
@@ -324,11 +357,14 @@ function buildTaskCollectSteps(job, picked) {
 
 async function startTask(task, sites) {
   const old = await getJob();
+  let use = sites || Object.keys(S.SITES);
+  // the Chinese sites were collected before the English names existed: only Amazon/eBay are left
+  if (task.english_only) use = use.filter((k) => S.isIntl(k));
   const job = {
     id: Date.now(),
     keyword: task.topic,
     task,
-    sites: sites || Object.keys(S.SITES),
+    sites: use,
     settings: { capPerList: 120, maxScrolls: 4, openPosts: 0, extraKeywords: [] },
     phase: "discovering",
     steps: [],
@@ -339,7 +375,10 @@ async function startTask(task, sites) {
   job.steps = buildTaskDiscoverSteps(task, job.sites);
   await chrome.storage.local.set({ topic: task.topic });
   await setJob(job);
-  await log(job, `开始严选任务「${task.topic}」：${task.candidates.length} 个候选型号。`);
+  const en = task.candidates.filter((c) => c.en && c.en.search).length;
+  await log(job, `开始严选任务「${task.topic}」：${task.candidates.length} 个候选型号` +
+    (job.sites.some((k) => S.isIntl(k)) ? `，其中 ${en} 个有海外英文名，会去 Amazon/eBay 采集英文评论。` : "。") +
+    (task.english_only ? "（中文平台之前已采集，这次只采集 Amazon/eBay。）" : ""));
   reportTask(job, "collecting", "插件正在搜索候选型号的商品页");
   await advance();
 }
@@ -404,7 +443,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           log: [],
           tabId: job && job.tabId ? job.tabId : null,
         };
-        newJob.steps = shopSites.length ? buildDiscoverSteps(msg.keyword, shopSites) : buildCollectSteps(newJob, []);
+        newJob.steps = shopSites.length
+          ? buildDiscoverSteps(msg.keyword, shopSites, (msg.settings && msg.settings.keywordEn) || "")
+          : buildCollectSteps(newJob, []);
+        if (shopSites.length && !newJob.steps.length) {
+          newJob.phase = "collecting";
+          newJob.steps = buildCollectSteps(newJob, []);
+        }
         await chrome.storage.local.set({ topic: msg.keyword });
         await setJob(newJob);
         await advance();
@@ -475,6 +520,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const r = msg.result || {};
         const summary = r.error
           ? `出错：${r.error}`
+          : r.note
+          ? `新增 ${r.added || 0} 条（${r.note}）`
           : r.candidates
           ? `找到 ${r.candidates.length} 个商品`
           : `新增 ${r.added || 0} 条`;

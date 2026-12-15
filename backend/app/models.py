@@ -82,20 +82,26 @@ class Item(Base):
     topic: Mapped[Topic] = relationship(back_populates="items")
 
     def as_judge_input(self) -> dict:
+        """What the judge and the summaries read. English reviews read as their Chinese
+        translation (extra.content_zh) when there is one."""
+        extra = self.extra or {}
+        zh = extra.get("content_zh")
         return {
             "id": self.id,
             "site": self.site,
             "kind": self.kind,
             "topic": self.topic.name if self.topic else "",
-            "content": self.content,
-            "append_content": self.append_content,
+            "content": zh or self.content,
+            "append_content": (extra.get("append_zh") or self.append_content) if zh else self.append_content,
+            "translated": bool(zh),
             "append_days": self.append_days,
             "user": self.user,
             "user_verified": self.user_verified,
             "likes": self.likes,
             "sku": self.sku,
             "image_count": self.image_count,
-            **{k: v for k, v in (self.extra or {}).items() if k in ("user_followers", "user_verified_reason", "platform_ad_flag")},
+            **{k: v for k, v in extra.items()
+               if k in ("user_followers", "user_verified_reason", "platform_ad_flag", "lang", "verified_purchase", "vine", "score")},
         }
 
 

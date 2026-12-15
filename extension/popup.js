@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const SITE_NAMES = {
   jd: "京东", taobao: "淘宝", tmall: "天猫", xiaohongshu: "小红书",
-  zhihu: "知乎", weibo: "微博", douyin: "抖音", other: "其他",
+  zhihu: "知乎", weibo: "微博", douyin: "抖音", amazon: "美国亚马逊", ebay: "eBay", other: "其他",
 };
 
 function allData() {
@@ -34,7 +34,7 @@ async function render() {
   if (!tab) return;
   chrome.tabs.sendMessage(tab.id, { type: "PUREPICK_PAGE_INFO" }, (info) => {
     if (chrome.runtime.lastError || !info) {
-      $("pageInfo").textContent = "此页面不在采集范围（支持京东、淘宝、天猫、小红书、知乎、微博、抖音）。如果是刚安装扩展，请刷新页面。";
+      $("pageInfo").textContent = "此页面不在采集范围（支持京东、淘宝、天猫、美国亚马逊、eBay、小红书、知乎、微博、抖音）。如果是刚安装扩展，请刷新页面。";
       $("grabState").disabled = true;
       return;
     }
