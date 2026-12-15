@@ -26,7 +26,7 @@ def main() -> None:
     ap.add_argument("--src", required=True, help="path to the backend source (for app/ai_cli.py)")
     args = ap.parse_args()
     sys.path.insert(0, args.src)
-    from app.ai_cli import discover_agy_models, last_info, resolve, run_cli  # noqa: PLC0415 - standard library only
+    from app.ai_cli import CLITimeout, discover_agy_models, last_info, resolve, run_cli  # noqa: PLC0415 - standard library only
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict) -> None:
@@ -71,9 +71,12 @@ def main() -> None:
                 info = last_info()
                 sys.stderr.write(f"ai-runner: done {name} {info}\n")
                 self._send(200, {"text": text, "info": info})
+            except CLITimeout as e:
+                sys.stderr.write(f"ai-runner: timeout {str(e)[:300]} {last_info()}\n")
+                self._send(504, {"error": str(e)[:1200], "timeout": True, "info": last_info()})
             except subprocess.TimeoutExpired:
                 sys.stderr.write(f"ai-runner: timeout {last_info()}\n")
-                self._send(504, {"error": "超时", "info": last_info()})
+                self._send(504, {"error": "超时", "timeout": True, "info": last_info()})
             except Exception as e:  # noqa: BLE001
                 sys.stderr.write(f"ai-runner: failed {str(e)[:300]} {last_info()}\n")
                 self._send(500, {"error": str(e)[:800], "info": last_info()})

@@ -319,3 +319,113 @@ if len(sys.argv) > 1 and sys.argv[1] == "models":
     finally:
         p.terminate()
 
+
+
+# ---- the real agy stream-json shape (antigravity.google/docs/cli/headless) ----
+
+def _agy_stream_script(events, *, tail="", stderr=""):
+    lines = "\n".join(f"print({json.dumps(e, ensure_ascii=False)!r}, flush=True)" for e in events)
+    return f"""
+import json, sys, time
+if "--version" in sys.argv:
+    print("agy 1.5.3")
+    sys.exit(0)
+{lines}
+{f"print({stderr!r}, file=sys.stderr, flush=True)" if stderr else ""}
+{tail}
+"""
+
+
+_INIT = {"event": "init", "init": {"cwd": "/tmp", "tools": ["search_web", "read_url_content"], "permission_mode": "request-review"}}
+
+
+def _step(i, stype, **kw):
+    return {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": i, "state": "DONE", "step_type": stype, **kw}}
+
+
+def test_agy_real_stream_result_envelope(bindir, tmp_path):
+    log = tmp_path / "argv.json"
+    events = [
+        _INIT,
+        _step(0, "user_input"),
+        _step(1, "tool", tool_name="search_web", tool_info={"name": "search_web", "parameters": {"query": "壁挂式新风 品牌"}}),
+        {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": '{"ok": '}},
+        {"event": "step_update", "step_update": {"conversation_id": "c1", "step_index": 2, "state": "ACTIVE", "step_type": "agent_response", "text_delta": "true}"}},
+        {"event": "result", "result": {"conversation_id": "c1", "status": "SUCCESS", "response": '{"ok": true}', "num_turns": 2, "duration_seconds": 3.2}},
+    ]
+    _exe(bindir, "agy", _agy_stream_script(events, tail=f"json.dump(sys.argv[1:], open({str(log)!r}, 'w'))"))
+    lines = []
+    assert llm.chat_json(llm.LLMConfig(cli_order=["agy"], timeout=300), "S", "U", web=True, log=lines.append) == {"ok": True}
+    argv = json.loads(log.read_text())
+    assert argv[argv.index("--print-timeout") + 1] == "280s"
+    text = "\n".join(lines)
+    assert "2 轮" in text and "状态 SUCCESS" in text and "search_web" in text
+
+
+def test_agy_real_stream_text_delta_only():
+    from app.ai_cli import parse_agy_stream
+
+    out = "\n".join(json.dumps(e) for e in [
+        _INIT,
+        {"event": "step_update", "step_update": {"step_index": 1, "step_type": "agent_response", "state": "ACTIVE", "text_delta": '{"a":'}},
+        {"event": "step_update", "step_update": {"step_index": 1, "step_type": "agent_response", "state": "DONE", "text_delta": " 1}"}},
+        {"event": "result", "result": {"status": "SUCCESS", "response": "", "num_turns": 1}},
+    ])
+    r = parse_agy_stream(out)
+    assert r["text"] == '{"a": 1}' and r["status"] == "SUCCESS" and r["turns"] == 1 and r["got_result"]
+
+
+def test_agy_killed_when_it_lingers_after_result(bindir, monkeypatch):
+    import app.ai_cli as ac
+    monkeypatch.setattr(ac, "AGY_RESULT_GRACE", 0.5)
+    events = [_INIT, {"event": "result", "result": {"status": "SUCCESS", "response": '{"ok": 1}', "num_turns": 1}}]
+    _exe(bindir, "agy", _agy_stream_script(events, tail="time.sleep(60)"))
+    import time as _t
+    t0 = _t.monotonic()
+    out = ac.run_cli("agy", "S", "U", web=False, timeout=60)
+    assert out == '{"ok": 1}' and _t.monotonic() - t0 < 15
+    assert "没有自己退出" in ac.last_info().get("note", "") and "1.5.5" in ac.last_info()["note"]
+
+
+def test_agy_timeout_says_how_far_it_got(bindir):
+    events = [
+        _INIT,
+        _step(1, "tool", tool_name="search_web", tool_info={"name": "search_web", "parameters": {"query": "壁挂式新风"}}),
+        _step(2, "tool", tool_name="read_url_content", tool_info={"name": "read_url_content", "parameters": {"Url": "https://example.com/x"}}),
+    ]
+    _exe(bindir, "agy", _agy_stream_script(events, tail="time.sleep(60)"))
+    lines = []
+    import time as _t
+    t0 = _t.monotonic()
+    with pytest.raises(llm.LLMError) as e:
+        llm.chat_json(llm.LLMConfig(cli_order=["agy"], timeout=2), "S", "U", web=True, log=lines.append)
+    assert _t.monotonic() - t0 < 20
+    msg = str(e.value)
+    assert "超过 2 秒" in msg and "2 步" in msg and "read_url_content" in msg and "调大单次超时" in msg
+    assert sum("调用 agy" in x for x in lines) == 1  # no second 300 s attempt after a timeout
+
+
+def test_agy_timeout_via_host_runner_is_not_retried(monkeypatch):
+    import app.denoise.llm as m
+    calls = []
+
+    def fake_runner(cfg, method, path, body=None, timeout=30.0):
+        if path == "/clis":
+            return {"clis": ["agy"]}
+        calls.append(path)
+        raise m.CLITimeout("超过 300 秒没有完成（agy 已进行 5 步）")
+
+    monkeypatch.setattr(m, "_runner_call", fake_runner)
+    monkeypatch.setattr(m, "_local", lambda cfg, name: False)
+    lines = []
+    with pytest.raises(llm.LLMError) as e:
+        llm.chat_json(llm.LLMConfig(cli_order=["agy"], runner_socket="/nonexistent.sock"), "S", "U", web=True, log=lines.append)
+    assert calls == ["/run"] and "5 步" in str(e.value)
+
+
+def test_agy_empty_stdout_explains(bindir):
+    _exe(bindir, "agy", "import sys\nif '--version' in sys.argv: print('agy 1.4.2')\n")
+    with pytest.raises(llm.LLMError) as e:
+        llm.chat_json(llm.LLMConfig(cli_order=["agy"]), "S", "U", retries=1)
+    msg = str(e.value)
+    assert "空回复" in msg and "完全是空的" in msg and "1.4.2" in msg
