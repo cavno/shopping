@@ -14,10 +14,33 @@ $("sites").innerHTML = Object.entries(S.SITES)
   .map(([k, v]) => `<label class="inline"><input type="checkbox" value="${k}" checked /> ${v.name}</label>`)
   .join(" ");
 
+const STOP_REASONS = {
+  manual: "你手动停止了采集",
+  window: "采集窗口被关闭",
+  crash: "浏览器关闭或扩展重启时采集被打断",
+};
+
+// same rule as canResume() in background.js
+function canResume(job) {
+  if (!job || job.phase !== "stopped" || job.deleted || !job.resumePhase) return false;
+  if (job.resumePhase === "choosing") return true;
+  if ((job.steps || []).some((s) => s.status === "pending" || s.status === "running")) return true;
+  return Boolean(job.task) && job.resumePhase === "discovering";
+}
+
 function render(job) {
   if (!job) return;
-  $("phase").textContent = PHASES[job.phase] || job.phase;
-  $("statusText").textContent = job.status_text ? " · " + job.status_text : "";
+  const steps = job.steps || [];
+  const finished = steps.filter((s) => s.status === "done" || s.status === "failed").length;
+  $("phase").textContent = (PHASES[job.phase] || job.phase) + (steps.length ? `（${finished}/${steps.length} 步）` : "");
+  $("statusText").textContent = [job.status_text, job.uploaded ? `已上传网站 ${job.uploaded} 条` : ""]
+    .filter(Boolean).map((t) => " · " + t).join("");
+  const resumable = canResume(job);
+  $("resumeBox").classList.toggle("hidden", !resumable);
+  if (resumable) {
+    $("resumeText").textContent = `${STOP_REASONS[job.stopReason] || "采集中断了"}。进度和已采集的内容都已保存，` +
+      `点“继续采集”会从第 ${Math.min(finished + 1, steps.length || 1)} 步接着采，不会重头再来。`;
+  }
   $("blocked").classList.toggle("hidden", !job.blocked);
   $("choose").classList.toggle("hidden", job.phase !== "choosing");
   const icon = { pending: "○", running: "✱", done: "✓", failed: "✗" };
@@ -44,9 +67,23 @@ function renderCandidates(job) {
     .join("") || `<p class="muted">没有找到商品，可能是搜索页要求登录或改版了。可以在采集窗口里手动打开商品页，扩展仍会记录评论。</p>`;
 }
 
+$("resume").addEventListener("click", async () => {
+  $("resume").disabled = true;
+  const r = await chrome.runtime.sendMessage({ type: "PP_JOB_RESUME" });
+  $("resume").disabled = false;
+  if (r && !r.ok) alert(r.error);
+});
+
+async function confirmDropUnfinished() {
+  const { job } = await chrome.storage.local.get("job");
+  if (!canResume(job)) return true;
+  return confirm(`上次「${job.keyword}」的采集还没完成，可以点“继续采集”接着采。\n确定要开始新的采集吗？（上次已采集的内容不会删除，但它的进度不能再继续。）`);
+}
+
 $("start").addEventListener("click", async () => {
   const keyword = $("keyword").value.trim();
   if (!keyword) return $("keyword").focus();
+  if (!(await confirmDropUnfinished())) return;
   const sites = [...document.querySelectorAll("#sites input:checked")].map((i) => i.value);
   const extra = $("extra").value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
   delete $("candidates").dataset.jobId;

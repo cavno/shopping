@@ -401,7 +401,8 @@
       location.href = href;
       return { navigating: true };
     };
-    if (!stopped && !onList && !state.list) {
+    // (also after a watchdog retry reopened the item page)
+    if (!stopped && !onList) {
       const all = I.ebayAllReviewsLink(document);
       if (all) {
         state.list = true;

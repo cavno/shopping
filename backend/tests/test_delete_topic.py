@@ -117,3 +117,22 @@ def test_running_topic_is_refused(client):
     assert counts()["research"] == 1 and counts()["topics"] == 1
     with SessionLocal() as db:
         assert db.scalar(select(func.count()).select_from(DeletedTopic)) == 0
+
+
+def test_late_upload_from_job_started_before_delete_is_refused(client):
+    tid = client.post("/api/v1/topics/import", json=EXPORT, params={"analyze": False}).json()["imported"]["新风系统"]["topic_id"]
+    started = "2020-01-01T00:00:00Z"
+    assert client.delete(f"/api/v1/topics/{tid}").status_code == 200
+    # the extension resumes the old job and uploads what it collected: the topic must not come back
+    r = client.post("/api/v1/topics/import", json=EXPORT, params={"analyze": False, "topic": "新风系统", "started_at": started})
+    assert r.status_code == 409
+    assert counts()["topics"] == 0
+    # a job started after the delete (a new research of the same category) may upload
+    later = client.get("/api/v1/deleted-topics").json()["now"]
+    r = client.post("/api/v1/topics/import", json=EXPORT, params={"analyze": False, "topic": "新风系统", "started_at": later})
+    assert r.status_code == 200
+    # incremental uploads merge into the same topic
+    more = {"items": [{**EXPORT["items"][0], "id": "tmall:77"}]}
+    r = client.post("/api/v1/topics/import", json=more, params={"analyze": False, "topic": "新风系统", "started_at": later})
+    assert r.json()["imported"]["新风系统"]["added"] == 1
+    assert counts()["items"] == 5

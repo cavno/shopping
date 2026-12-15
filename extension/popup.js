@@ -63,6 +63,10 @@ $("openLabel").addEventListener("click", () => {
 
 render();
 
-chrome.storage.local.get("pendingTask", ({ pendingTask }) => {
-  if (pendingTask) $("taskHint").textContent = `有严选任务：「${pendingTask.topic}」${pendingTask.candidates.length} 个型号待采集`;
+chrome.storage.local.get(["pendingTask", "job"], ({ pendingTask, job }) => {
+  if (job && job.phase === "stopped" && job.resumePhase && !job.deleted) {
+    const steps = job.steps || [];
+    const finished = steps.filter((s) => s.status === "done" || s.status === "failed").length;
+    $("taskHint").textContent = `「${job.keyword}」的采集中断了（已完成 ${finished}/${steps.length} 步），打开“自动采集”页点“继续采集”即可接着采。`;
+  } else if (pendingTask) $("taskHint").textContent = `有严选任务：「${pendingTask.topic}」${pendingTask.candidates.length} 个型号待采集`;
 });
