@@ -20,7 +20,7 @@ from app.models import Item, PricePoint, Product, Topic
 log = logging.getLogger("purepick")
 SITE_NAMES = {"jd": "京东", "tmall": "天猫", "taobao": "淘宝", "xiaohongshu": "小红书", "zhihu": "知乎", "weibo": "微博", "douyin": "抖音"}
 SHOP_SITES = {"jd", "tmall", "taobao"}
-EXTRA_FIELDS = ("user_followers", "user_verified_reason", "platform_ad_flag", "comments_count", "collects", "repeat_buyer", "score")
+EXTRA_FIELDS = ("user_followers", "user_verified_reason", "platform_ad_flag", "comments_count", "collects", "repeat_buyer", "score", "relevance")
 
 
 # ---------------- import ----------------
