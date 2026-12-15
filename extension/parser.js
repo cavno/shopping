@@ -346,6 +346,8 @@
     if (/(^|\.)zhihu\.com$/.test(host)) return "zhihu";
     if (/(^|\.)weibo\.(com|cn)$/.test(host)) return "weibo";
     if (/(^|\.)douyin\.com$/.test(host)) return "douyin";
+    if (/(^|\.)amazon\.com$/.test(host)) return "amazon";
+    if (/(^|\.)ebay\.com$/.test(host)) return "ebay";
     return "other";
   }
 
@@ -364,10 +366,16 @@
       itemId = m ? m[1] : null;
     } else if (site === "tmall" || site === "taobao") {
       itemId = u.searchParams.get("id");
+    } else if (site === "amazon") {
+      const m = u.pathname.match(/\/(?:dp|gp\/product|product-reviews)\/([A-Z0-9]{10})/);
+      itemId = m ? m[1] : null;
+    } else if (site === "ebay") {
+      const m = u.pathname.match(/\/itm\/(?:[^/]+\/)?(\d{9,})/);
+      itemId = m ? m[1] : null;
     }
     const keyword =
       u.searchParams.get("keyword") || u.searchParams.get("q") || u.searchParams.get("query") ||
-      u.searchParams.get("search_keyword") || "";
+      u.searchParams.get("search_keyword") || u.searchParams.get("k") || u.searchParams.get("_nkw") || "";
     return { site, item_id: itemId, keyword, title: title || "", url: href };
   }
 

@@ -45,11 +45,14 @@
     return out;
   }
 
-  async function saveItems(items, source, url) {
+  // pageOverride: Amazon/eBay reviews are read from review-list pages; this ties them to the
+  // product listing the collector opened (site + item id), whatever page they were read on.
+  async function saveItems(items, source, url, pageOverride) {
     if (!items.length) return 0;
     const { topic, relCtx } = await getState();
-    const page = ctx();
-    const judged = relevanceFilter(items, relCtx, page);
+    const page = { ...ctx(), ...(pageOverride || {}) };
+    // pages read from the DOM (Amazon/eBay review lists) are product reviews, never broad-match results
+    const judged = pageOverride ? items.map((it) => [it, null]) : relevanceFilter(items, relCtx, page);
     items = judged.map(([it]) => it);
     const levels = new Map(judged.map(([it, lv]) => [it.id, lv]));
     if (!items.length) return 0;
@@ -79,6 +82,13 @@
     window.__ppAdded = (window.__ppAdded || 0) + added; // read by driver.js
     return added;
   }
+
+  window.__ppSaveItems = saveItems; // used by driver.js for pages read from the DOM (Amazon, eBay)
+  // a page that should have had reviews but none could be read: keep its HTML to fix the reader
+  window.__ppSaveRawHtml = () => {
+    const main = document.querySelector("#cm_cr-review_list, #cm-cr-dp-review-list, main, #mainContent, body");
+    saveRaw(location.href, (main ? main.outerHTML : "").replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/gi, ""), 0);
+  };
 
   function saveRaw(url, payload, parsedCount) {
     if (rawSaved >= MAX_RAW_PER_PAGE) return;

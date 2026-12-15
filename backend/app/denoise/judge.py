@@ -11,7 +11,7 @@ LABELS = ("useful", "thin", "noise", "irrelevant")
 NOISE_TYPES = ("fake", "promo", "official", "none")
 
 SYSTEM = """你是一个帮个人消费者选购大家电的“营销噪音过滤器”。用户只想看到真实、客观、对选购有帮助的内容。
-你会收到同一个选购主题下的一批内容，来源可能是电商评论（京东/天猫）或社交媒体（小红书、知乎、微博、抖音）的帖子和评论。
+你会收到同一个选购主题下的一批内容，来源可能是电商评论（京东/天猫，或美国亚马逊、eBay 的英文评论，已由 AI 译成中文）或社交媒体（小红书、知乎、微博、抖音）的帖子和评论。
 请逐条判断，标准如下（与用户本人的人工标注标准一致）：
 
 - useful（真实且有信息量）：能看出是真实使用者，写了具体细节：参数、安装条件、使用场景、使用时长、噪音/风量/耗电等体验、问题或故障、售后经历。好评差评都可以。追评里的长期体验尤其有价值。
@@ -33,6 +33,7 @@ SYSTEM = """你是一个帮个人消费者选购大家电的“营销噪音过�
 3. 有具体缺点、具体数字、具体场景，是真实性的强信号；只有正面形容词是噪音的信号。
 6. 提示信息（如“与本批另外 N 条高度雷同”）是本地算法算出的，请参考但不要盲从。
 7. 主体正文是平台默认文字，但追评有实质内容时，按追评判断。
+8. 美国亚马逊/eBay 评论（标了“原文语言”的是 AI 译文）：同样的标准。标了“Vine 免费试用”的是亚马逊 Vine 计划免费拿到产品后写的，只夸不说缺点时按 promo；“已验证购买”是真实购买的弱信号，不能单独证明有用。提到“收到卖家的礼品卡/退款换好评”的评论按 fake。评论说的是海外版本（110V、美标插头等）时照常判断，事实里写明是海外版。
 
 只输出 JSON：{"results":[{"id":"...","label":"useful|thin|noise|irrelevant","noise_type":"fake|promo|official|none","confidence":0到1,"reason":"一句话中文理由","facts":["从内容中抽取的可用于选购的具体事实，最多3条，没有就空数组"]}]}
 results 的顺序和数量必须与输入一致。"""
@@ -52,7 +53,8 @@ def _item_view(it: dict, sig: ItemSignals | None) -> dict:
     v = {
         "id": it["id"],
         "来源": {"jd": "京东", "tmall": "天猫", "taobao": "淘宝", "xiaohongshu": "小红书", "zhihu": "知乎",
-                "weibo": "微博", "douyin": "抖音"}.get(it.get("site"), it.get("site")),
+                "weibo": "微博", "douyin": "抖音",
+                "amazon": "美国亚马逊", "ebay": "eBay"}.get(it.get("site"), it.get("site")),
         "类型": {"review": "电商评论", "post": "帖子", "comment": "帖子下的评论"}.get(it.get("kind"), it.get("kind")),
         "作者": it.get("user") or "",
         "正文": (it.get("content") or "")[:1500],
@@ -61,6 +63,16 @@ def _item_view(it: dict, sig: ItemSignals | None) -> dict:
         v["追评"] = f"（{it.get('append_days') or '?'}天后）" + it["append_content"][:800]
     if it.get("sku"):
         v["规格"] = it["sku"][:80]
+    if it.get("translated"):
+        v["原文语言"] = "英文（AI 翻译）"
+    elif (it.get("lang") or "").startswith("en"):
+        v["原文语言"] = "英文（未翻译）"
+    if it.get("score") is not None and it.get("site") in ("amazon", "ebay"):
+        v["星级"] = it["score"]
+    if it.get("verified_purchase"):
+        v["已验证购买"] = True
+    if it.get("vine"):
+        v["Vine 免费试用"] = True
     if it.get("user_verified"):
         v["作者认证"] = it.get("user_verified_reason") or "是"
     if it.get("user_followers"):

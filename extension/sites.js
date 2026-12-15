@@ -61,11 +61,42 @@
       postCards: ["[data-e2e='search_video-item'] a", "a[href*='/video/']"],
       closePost: true,
     },
+    // Overseas shops: English reviews, searched with the AI-verified English model name and
+    // translated into Chinese on the server. Pages are read from the DOM (reviews are server-rendered).
+    amazon: {
+      name: "美国亚马逊",
+      kind: "shop",
+      lang: "en",
+      intl: true,
+      searchUrl: (kw) => `https://www.amazon.com/s?k=${enc(kw)}`,
+      itemLink: /^https?:\/\/www\.amazon\.com\/(?:[^/?#]+\/)?(?:dp|gp\/product)\/([A-Z0-9]{10})/,
+      productUrl: (id) => `https://www.amazon.com/dp/${id}`,
+      // review list pages: the most helpful first, then the critical (1–3 star) ones
+      reviewUrls: (id) => [
+        { label: "全部评论", url: `https://www.amazon.com/product-reviews/${id}/?ie=UTF8&reviewerType=all_reviews&pageNumber=1` },
+        { label: "差评", url: `https://www.amazon.com/product-reviews/${id}/?ie=UTF8&reviewerType=all_reviews&filterByStar=critical&pageNumber=1` },
+      ],
+      nextPage: [/^Next page/i, /^Show \d+ more reviews/i, /^See more reviews/i, /^Show more reviews/i],
+    },
+    ebay: {
+      name: "eBay",
+      kind: "shop",
+      lang: "en",
+      intl: true,
+      // new items only: used listings carry seller feedback, not product reviews
+      searchUrl: (kw) => `https://www.ebay.com/sch/i.html?_nkw=${enc(kw)}&LH_ItemCondition=1000`,
+      itemLink: /^https?:\/\/www\.ebay\.com\/itm\/(?:[^/?#]+\/)?(\d{9,})/,
+      productUrl: (id) => `https://www.ebay.com/itm/${id}`,
+      nextPage: [/^Next page/i, /^Next$/i],
+    },
   };
 
+  // Which sites to use for a keyword language: Amazon/eBay need an English name.
+  const isIntl = (k) => Boolean(SITES[k] && SITES[k].intl);
+
   // Things that mean "a human needs to step in" (captcha, login wall, risk control).
-  const BLOCK_URL = /login|passport|verify|captcha|punish|risk|sec\.|_____tmd_____|website-login/i;
-  const BLOCK_TEXT = /请完成安全验证|安全验证|滑动验证|拖动下方滑块|向右滑动|请拖动|验证码|请登录后|登录后查看|扫码登录|访问过于频繁|操作太频繁|亲，访问被拒绝/;
+  const BLOCK_URL = /login|passport|verify|captcha|punish|risk|sec\.|_____tmd_____|website-login|\/ap\/signin|validateCaptcha|signin\.ebay|\/splashui\/captcha/i;
+  const BLOCK_TEXT = /请完成安全验证|安全验证|滑动验证|拖动下方滑块|向右滑动|请拖动|验证码|请登录后|登录后查看|扫码登录|访问过于频繁|操作太频繁|亲，访问被拒绝|Enter the characters you see below|Type the characters you see in this image|Sorry, we just need to make sure you're not a robot|Please verify yourself to continue|Checking your browser before you access/i;
 
   // Pacing (milliseconds). Slow on purpose to look like a person reading.
   const PACE = {
@@ -92,7 +123,7 @@
     return kw.includes(category) ? kw : `${category} ${kw}`;
   }
 
-  const api = { shouldCapture, socialQuery, SITES, BLOCK_URL, BLOCK_TEXT, PACE };
+  const api = { shouldCapture, socialQuery, isIntl, SITES, BLOCK_URL, BLOCK_TEXT, PACE };
   root.PurePickSites = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : globalThis);

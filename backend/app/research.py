@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 from datetime import datetime, timedelta, timezone
 
@@ -87,6 +88,25 @@ SELECT = """下面是品类「{category}」的调研结果（品类定义、主�
  "candidates":[{{"brand":"品牌","series":"系列","model":"型号","aliases":["..."],"positioning":"定位",
    "price_band":"价位","why":"入选理由","watch":["看评论时重点验证的问题"],"search":"品牌 型号"}}],
  "excluded":[{{"model":"型号","why":"没入选的原因（如老款、参数虚标、证据不足）"}}]}}"""
+
+INTL = """下面是品类「{category}」严选出的候选型号（面向中国大陆市场的名称）。
+用户还想看美国亚马逊（amazon.com）和 eBay（ebay.com）上的英文评论，请为每个候选找到它在海外销售时的准确英文名称。
+
+要求：
+- 不要直译中文型号。同一款产品在海外常常换了型号名（例如国内型号是电商专供号、海外版叫另一个名字），也可能根本不在海外销售。
+- 依据优先级：品牌海外官网（global/us 站）的产品页 > 美国亚马逊或 eBay 上品牌旗舰店的商品页 > 海外专业评测。只在中文网页里出现的英文名不能作为依据。
+- 海外版与国内版硬件不同（例如参数、电压、功能有差别）时，在 differences 里写明；只是同系列但不是同一型号的，不要当成同一款。
+- 查不到海外在售的同款时，sold_overseas 写 false，search 留空字符串，不要编一个英文名。
+- search 是在 amazon.com/ebay.com 搜索框里用的关键词：英文品牌名 + 海外型号，尽量短而准，例如 "Xiaomi Smart Air Purifier 4 Pro"，不要加中文、品类泛词或营销词。
+
+候选型号：
+{candidates}
+
+输出 JSON（顺序与输入一致，idx 与输入相同）：
+{{"results":[{{"idx":0,"brand_en":"英文品牌名或空","model_en":"海外型号或空","aliases_en":["其他海外型号名"],
+  "search":"amazon/ebay 搜索词或空","sold_overseas":true,"same_hardware":"same|different|unknown",
+  "differences":"海外版和国内版的差别，没有或不清楚就空","evidence":[{{"source":"来源名","url":"网址"}}],
+  "confidence":"high|medium|low"}}]}}"""
 
 CACHE_DAYS = 30
 MAX_BRANDS = 6
@@ -174,14 +194,20 @@ def run_research(research_id: int, cfg: LLMConfig | None = None) -> None:
                 lines[brand] = {"brand": brand, "error": str(e)[:300], "series": []}
             _save(db, r, lines=lines)
 
-        _save(db, r, stage="selection", detail="正在严选候选型号")
-        say("第 3 步：根据调研结果严选候选型号")
-        compact = {"definition": data.get("definition"), "brands": data.get("brands"), "lines": lines}
-        sel = chat_json(cfg, ROLE, SELECT.format(category=r.category,
-                                                 research=json.dumps(compact, ensure_ascii=False)[:150_000]), web=False, log=say)
-        say(f"选出 {len(sel.get('candidates') or [])} 个候选型号")
-        _save(db, r, selection=sel)
-        _link_topic(db, r)
+        added_english_only = False
+        if "selection" not in (r.data or {}):
+            _save(db, r, stage="selection", detail="正在严选候选型号")
+            say("第 3 步：根据调研结果严选候选型号")
+            compact = {"definition": data.get("definition"), "brands": data.get("brands"), "lines": lines}
+            sel = chat_json(cfg, ROLE, SELECT.format(category=r.category,
+                                                     research=json.dumps(compact, ensure_ascii=False)[:150_000]), web=False, log=say)
+            say(f"选出 {len(sel.get('candidates') or [])} 个候选型号")
+            _save(db, r, selection=sel)
+        else:
+            # an earlier run already selected; only the English names are missing
+            added_english_only = r.collect_status == "done"
+        _find_english_names(db, r, cfg, say)
+        _link_topic(db, r, english_only=added_english_only)
         _save(db, r, status="done", stage="done", detail="调研完成")
     except Exception as e:  # noqa: BLE001
         log.exception("research %s failed", research_id)
@@ -194,17 +220,84 @@ def run_research(research_id: int, cfg: LLMConfig | None = None) -> None:
         db.close()
 
 
-def _link_topic(db: Session, r: Research) -> None:
-    """Reviews for the candidates are collected and judged under a topic of the same name."""
+def _find_english_names(db: Session, r: Research, cfg: LLMConfig, say) -> None:
+    """Overseas (English) names for the candidates, so the extension can search amazon.com / ebay.com.
+    A failure here only means no English reviews; the Chinese collection still goes ahead."""
+    sel = dict((r.data or {}).get("selection") or {})
+    cands = sel.get("candidates") or []
+    if not cands or all("en" in c for c in cands):
+        return
+    _save(db, r, stage="intl", detail="正在核对候选型号的海外英文名（用于 Amazon、eBay 搜索）")
+    say("第 4 步：核对候选型号在海外销售的英文名")
+    brief = [{"idx": i, "brand": c.get("brand", ""), "series": c.get("series", ""), "model": c.get("model", ""),
+              "aliases": c.get("aliases") or []} for i, c in enumerate(cands)]
+    try:
+        out = chat_json(cfg, ROLE, INTL.format(category=r.category, candidates=json.dumps(brief, ensure_ascii=False)),
+                        web=True, retries=2, log=say)
+    except Exception as e:  # noqa: BLE001
+        say(f"英文名核对失败，本次只采集中文平台：{str(e)[:300]}")
+        return
+    results = out.get("results") or []
+    by_idx = {r_.get("idx"): r_ for r_ in results if isinstance(r_, dict)}
+    found = 0
+    for i, c in enumerate(cands):
+        res = by_idx.get(i) or (results[i] if i < len(results) and isinstance(results[i], dict) else {})
+        en = english_entry(res)
+        c["en"] = en
+        found += bool(en["search"])
+    sel["candidates"] = cands
+    say(f"{found}/{len(cands)} 个候选找到了海外在售的英文名")
+    _save(db, r, selection=sel)
+
+
+_CJK = re.compile(r"[\u3000-\u9fff\uff00-\uffef]")
+
+
+def english_entry(res: dict) -> dict:
+    """Clean one INTL result. search stays empty unless the model says it is sold overseas
+    under an English name (no Chinese characters), so the extension never searches a guess."""
+    def txt(v, n=120):
+        return str(v or "").strip()[:n]
+
+    search = txt(res.get("search"))
+    sold = res.get("sold_overseas") is True
+    if not sold or _CJK.search(search) or len(search) < 3:
+        search = ""
+    conf = res.get("confidence") if res.get("confidence") in ("high", "medium", "low") else "low"
+    return {
+        "brand": txt(res.get("brand_en"), 60),
+        "model": txt(res.get("model_en")),
+        "aliases": [txt(a) for a in (res.get("aliases_en") or []) if isinstance(a, str) and a.strip() and not _CJK.search(a)][:5],
+        "search": search,
+        "sold_overseas": sold,
+        "same_hardware": res.get("same_hardware") if res.get("same_hardware") in ("same", "different", "unknown") else "unknown",
+        "differences": txt(res.get("differences"), 300),
+        "evidence": [{"source": txt(e.get("source"), 80), "url": txt(e.get("url"), 300)}
+                     for e in (res.get("evidence") or []) if isinstance(e, dict)][:4],
+        "confidence": conf,
+    }
+
+
+def _link_topic(db: Session, r: Research, english_only: bool = False) -> None:
+    """Reviews for the candidates are collected and judged under a topic of the same name.
+    english_only: the Chinese sites were already collected; only Amazon/eBay are left to do."""
     t = db.scalar(select(Topic).where(Topic.name == r.category))
     if not t:
         t = Topic(name=r.category)
         db.add(t)
         db.flush()
     r.topic_id = t.id
-    if (r.data.get("selection") or {}).get("candidates"):
+    cands = (r.data.get("selection") or {}).get("candidates") or []
+    has_english = any((c.get("en") or {}).get("search") for c in cands)
+    if english_only and not has_english:
+        db.commit()
+        return
+    if cands:
+        r.data = {**r.data, "collect_english_only": english_only}
+        flag_modified(r, "data")
         r.collect_status = "pending"
-        r.collect_detail = "等待浏览器插件采集候选型号的评论"
+        r.collect_detail = ("等待浏览器插件采集 Amazon、eBay 上的英文评论" if english_only
+                            else "等待浏览器插件采集候选型号的评论")
     db.commit()
 
 
@@ -215,17 +308,21 @@ def start_research(research_id: int) -> None:
 def collect_task(r: Research) -> dict:
     """What the extension needs to collect reviews for the candidates."""
     cands = (r.data.get("selection") or {}).get("candidates") or []
-    return {
-        "research_id": r.id,
-        "topic": r.category,
-        "topic_id": r.topic_id,
-        # other names of the category, so the extension can tell broad-match search results apart
-        "category_names": [n for n in [((r.data or {}).get("definition") or {}).get("name")] if n and n != r.category],
-        "candidates": [{"brand": c.get("brand", ""), "model": c.get("model", ""),
-                        "aliases": c.get("aliases") or [],
-                        "search": c.get("search") or f"{c.get('brand', '')} {c.get('model', '')}".strip()}
-                       for c in cands if c.get("model")],
-    }
+    out = []
+    for c in cands:
+        if not c.get("model"):
+            continue
+        en = c.get("en") or {}
+        out.append({"brand": c.get("brand", ""), "model": c.get("model", ""), "aliases": c.get("aliases") or [],
+                    "search": c.get("search") or f"{c.get('brand', '')} {c.get('model', '')}".strip(),
+                    # English name for amazon.com / ebay.com; empty = not sold overseas or not verified
+                    "en": {"brand": en.get("brand", ""), "model": en.get("model", ""), "aliases": en.get("aliases") or [],
+                           "search": en.get("search", "")} if en.get("search") else None})
+    return {"research_id": r.id, "topic": r.category, "topic_id": r.topic_id, "candidates": out,
+            # other names of the category, so the extension can tell broad-match search results apart
+            "category_names": [n for n in [((r.data or {}).get("definition") or {}).get("name")] if n and n != r.category],
+            # only Amazon/eBay are left to collect (English names were added after the Chinese sites were done)
+            "english_only": bool((r.data or {}).get("collect_english_only"))}
 
 
 def view(r: Research) -> dict:

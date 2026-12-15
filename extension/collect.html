@@ -30,6 +30,8 @@
       <summary><b>手动采集</b>（自己输入关键词，不经过 AI 严选）</summary>
       <label for="keyword"><b>品类或型号</b></label>
       <div class="row"><input id="keyword" placeholder="例如：洗烘套装" /></div>
+      <label for="keywordEn"><b>英文关键词</b>（选了美国亚马逊/eBay 时用；请填准确的英文品牌和型号，例如 Xiaomi Smart Air Purifier 4 Pro。不填就跳过这两个平台）</label>
+      <div class="row"><input id="keywordEn" placeholder="例如：Dyson Purifier Cool TP07" /></div>
       <label for="extra"><b>社媒额外关键词</b>（可选，用逗号分隔，比如型号或形态。会自动和品类组合，填“壁挂式”会搜“新风系统 壁挂式”）</label>
       <div class="row"><input id="extra" placeholder="例如：小天鹅本色, 海尔云溪" /></div>
       <div class="sites" id="sites"></div>
@@ -39,7 +41,7 @@
         <div class="row">社媒搜索页滚动 <input id="maxScrolls" type="number" value="8" min="1" max="30" /> 次</div>
         <div class="row">社媒每次打开热门帖子 <input id="openPosts" type="number" value="5" min="0" max="20" /> 篇</div>
       </details>
-      <p class="hint">开始后会打开一个新窗口自动浏览，速度故意放慢。请不要最小化那个窗口，可以切到别的窗口做事。遇到验证码或登录页会暂停，在那个窗口里处理完会自动继续。请先在这些网站登录好。</p>
+      <p class="hint">开始后会打开一个新窗口自动浏览，速度故意放慢。请不要最小化那个窗口，可以切到别的窗口做事。遇到验证码或登录页会暂停，在那个窗口里处理完会自动继续。请先在这些网站登录好（美国亚马逊需要登录 amazon.com 账号才能看全部评论）。</p>
       <button id="start">1. 搜索候选商品</button>
     </details>
 

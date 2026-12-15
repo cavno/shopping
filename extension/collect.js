@@ -62,7 +62,7 @@ function renderCandidates(job) {
       <span class="chip">${esc(S.SITES[c.site].name)}</span>
       ${c.is_ad ? '<span class="chip warn">广告</span>' : ""}
       <a href="${esc(c.url)}" target="_blank">${esc(c.title)}</a>
-      <span class="muted">${c.price ? "¥" + c.price : ""} ${esc(c.reviews)} ${esc(c.shop)}</span>
+      <span class="muted">${c.price ? (c.currency === "USD" ? "$" : "¥") + c.price : ""} ${esc(c.reviews)}${S.isIntl(c.site) && c.reviews ? " 条评分" : ""} ${esc(c.shop)}</span>
     </label>`)
     .join("") || `<p class="muted">没有找到商品，可能是搜索页要求登录或改版了。可以在采集窗口里手动打开商品页，扩展仍会记录评论。</p>`;
 }
@@ -97,6 +97,7 @@ $("start").addEventListener("click", async () => {
       openPosts: Number($("openPosts").value) || 0,
       filterBroad: $("filterBroad").checked,
       extraKeywords: extra,
+      keywordEn: $("keywordEn").value.trim(),
     },
   });
 });
@@ -117,8 +118,9 @@ chrome.storage.local.get("job", ({ job }) => render(job));
 function renderTask(task) {
   $("taskStart").classList.toggle("hidden", !task);
   $("task").innerHTML = task
-    ? `<p><b>${esc(task.topic)}</b>：${task.candidates.length} 个候选型号</p><ul class="small">${task.candidates
-        .map((c) => `<li>${esc(c.brand)} ${esc(c.model)}${c.aliases && c.aliases.length ? ` <span class="muted">（${esc(c.aliases.join("、"))}）</span>` : ""}</li>`)
+    ? `<p><b>${esc(task.topic)}</b>：${task.candidates.length} 个候选型号${task.english_only ? "（只差 Amazon/eBay 的英文评论）" : ""}</p><ul class="small">${task.candidates
+        .map((c) => `<li>${esc(c.brand)} ${esc(c.model)}${c.aliases && c.aliases.length ? ` <span class="muted">（${esc(c.aliases.join("、"))}）</span>` : ""}${
+          c.en && c.en.search ? ` <span class="chip">Amazon/eBay：${esc(c.en.search)}</span>` : ""}</li>`)
         .join("")}</ul>`
     : `<p class="muted">暂时没有待采集的任务。</p>`;
 }

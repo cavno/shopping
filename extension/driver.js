@@ -175,6 +175,7 @@
       await scrollOnce();
       await waitIfBlocked();
     }
+    if (cfg.intl) return { candidates: window.PurePickIntl.searchCandidates(siteKey, document).slice(0, 40) };
     const found = new Map();
     for (const a of document.querySelectorAll("a[href]")) {
       const href = a.href;
@@ -345,6 +346,81 @@
     return finish();
   }
 
+  // ---- Amazon / eBay: reviews are read from the page itself ----
+
+  // Save what the page shows now; returns how many were new.
+  async function saveVisible(siteKey, productId, seen) {
+    const items = window.PurePickIntl.reviews(siteKey, document).filter((it) => !seen.has(it.id));
+    items.forEach((it) => seen.add(it.id));
+    if (!items.length) return 0;
+    return window.__ppSaveItems(items, "dom", location.href, { site: siteKey, item_id: productId });
+  }
+
+  // Amazon review list (/product-reviews/ASIN): read, then "Next page" / "Show more reviews"
+  // (loaded in place), until the cap or nothing new comes.
+  async function amazonReviews(msg) {
+    const cfg = S.SITES.amazon;
+    const seen = new Set();
+    let total = 0;
+    let idle = 0;
+    await sleep(rand(2500, 4500));
+    await waitIfBlocked();
+    while (!stopped && idle < 3 && total < msg.cap) {
+      await waitIfBlocked();
+      const got = await saveVisible("amazon", msg.productId, seen);
+      total += got;
+      progress(`${msg.listLabel || "评论"}：已记录 ${total} 条`);
+      idle = got ? 0 : idle + 1;
+      // read like a person: scroll through the reviews on this page before moving on
+      for (let i = 0; i < 3 && !stopped; i++) await scrollOnce();
+      const next = findByText(cfg.nextPage);
+      if (!next) break;
+      await click(next);
+      await sleep(rand(2000, 4000));
+    }
+    if (!total && !seen.size) window.__ppSaveRawHtml && window.__ppSaveRawHtml();
+    return { added: total };
+  }
+
+  // eBay: the item page links to the product's review list (/urw/.../product-reviews/...),
+  // which pages by full page loads. The count survives those loads in sessionStorage; the
+  // collector re-sends this command after each load, and PP_DONE is only sent at the end.
+  async function ebayReviews(msg, stepId) {
+    const I = window.PurePickIntl;
+    const key = `pp:ebay:${stepId}`;
+    const state = JSON.parse(sessionStorage.getItem(key) || '{"added":0,"pages":0}');
+    await sleep(rand(2500, 4500));
+    await waitIfBlocked();
+    for (let i = 0; i < 2 && !stopped; i++) await scrollOnce();
+    const onList = /product-reviews/.test(location.pathname);
+    state.added += await saveVisible("ebay", msg.productId, new Set());
+    state.pages += 1;
+    progress(`eBay 评论：已记录 ${state.added} 条（第 ${state.pages} 页）`);
+    const go = (href) => {
+      sessionStorage.setItem(key, JSON.stringify(state));
+      location.href = href;
+      return { navigating: true };
+    };
+    // (also after a watchdog retry reopened the item page)
+    if (!stopped && !onList) {
+      const all = I.ebayAllReviewsLink(document);
+      if (all) {
+        state.list = true;
+        return go(all);
+      }
+      sessionStorage.removeItem(key);
+      return { added: state.added, note: "这个商品页没有产品评论（eBay 只有目录商品才有评论）" };
+    }
+    const next = onList && I.ebayNextPage(document);
+    if (!stopped && next && state.added < msg.cap && state.pages < (msg.maxPages || 10)) {
+      await sleep(rand(S.PACE.clickMin, S.PACE.clickMax));
+      return go(next);
+    }
+    if (onList && !state.added) window.__ppSaveRawHtml && window.__ppSaveRawHtml();
+    sessionStorage.removeItem(key);
+    return { added: state.added };
+  }
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || msg.type !== "PP_CMD") return false;
     if (msg.cmd === "stop") {
@@ -365,10 +441,14 @@
         if (msg.cmd === "discover") result = await discover(msg.site, msg.maxScrolls || 3);
         else if (msg.cmd === "reviews") result = await shopReviews(msg.site, msg.cap || 120);
         else if (msg.cmd === "social") result = await social(msg.site, msg.maxScrolls || 8, msg.openPosts ?? 5, msg.rel || null);
+        else if (msg.cmd === "intlReviews") {
+          result = msg.site === "amazon" ? await amazonReviews(msg) : await ebayReviews(msg, msg.stepId);
+        }
       } catch (err) {
         result = { error: String(err) };
       }
       running = false;
+      if (result && result.navigating) return; // the next page load continues this step
       chrome.runtime.sendMessage({ type: "PP_DONE", stepId: msg.stepId, result: { ...result, stopped } });
     })();
     return false;

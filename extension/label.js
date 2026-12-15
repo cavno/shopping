@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const SITE_NAMES = {
   jd: "京东", taobao: "淘宝", tmall: "天猫", xiaohongshu: "小红书",
-  zhihu: "知乎", weibo: "微博", douyin: "抖音", other: "其他",
+  zhihu: "知乎", weibo: "微博", douyin: "抖音", amazon: "美国亚马逊", ebay: "eBay", other: "其他",
 };
 const KIND_NAMES = { review: "电商评论", post: "社媒帖子", comment: "社媒评论" };
 const LABELS = [
