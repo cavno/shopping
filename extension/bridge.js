@@ -14,16 +14,48 @@
     return P.pageContext(location.href, document.title);
   }
 
-  function getTopic() {
-    return new Promise((res) => chrome.storage.local.get(["topic"], (r) => res(r.topic || "")));
+  function getState() {
+    return new Promise((res) => chrome.storage.local.get(["topic", "relCtx"], (r) => res({ topic: r.topic || "", relCtx: r.relCtx || null })));
+  }
+
+  // During a collection step on a social search page, drop results the platform
+  // only matched broadly (see relevance.js). window.__ppRelTally is read by driver.js
+  // to stop scrolling early.
+  const R = window.PurePickRelevance;
+  let relKey = null;
+  let rel = null;
+  function relevanceFilter(items, relCtx, page) {
+    if (!relCtx || relCtx.site !== page.site || P.ECOMMERCE.includes(page.site)) return items.map((it) => [it, null]);
+    if (relKey !== relCtx.stepId) {
+      relKey = relCtx.stepId;
+      rel = R.makeContext(relCtx);
+      window.__ppRelTally = R.newTally();
+    }
+    if (!rel) return items.map((it) => [it, null]);
+    const out = [];
+    for (const it of items) {
+      if (it.kind !== "post") {
+        out.push([it, null]); // comments under a post we chose to open
+        continue;
+      }
+      const v = R.judge(it.content, rel);
+      R.count(window.__ppRelTally, v.keep, it.content);
+      if (v.keep) out.push([it, v.level]);
+    }
+    return out;
   }
 
   // pageOverride: Amazon/eBay reviews are read from review-list pages; this ties them to the
   // product listing the collector opened (site + item id), whatever page they were read on.
   async function saveItems(items, source, url, pageOverride) {
     if (!items.length) return 0;
-    const topic = await getTopic();
+    const { topic, relCtx } = await getState();
     const page = { ...ctx(), ...(pageOverride || {}) };
+    // pages read from the DOM (Amazon/eBay review lists) are product reviews, never broad-match results
+    const judged = pageOverride ? items.map((it) => [it, null]) : relevanceFilter(items, relCtx, page);
+    items = judged.map(([it]) => it);
+    const levels = new Map(judged.map(([it, lv]) => [it.id, lv]));
+    if (!items.length) return 0;
     const keys = items.map((it) => "item:" + it.id);
     const existing = await new Promise((res) => chrome.storage.local.get(keys, res));
     const toSet = {};
@@ -42,6 +74,7 @@
         source_url: String(url).slice(0, 500),
         capture_source: source,
         captured_at: new Date().toISOString(),
+        ...(levels.get(it.id) ? { relevance: levels.get(it.id) } : {}),
       };
       added++;
     }

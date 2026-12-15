@@ -25,7 +25,7 @@ SHOP_SITES = {"jd", "tmall", "taobao", "amazon", "ebay"}
 # sites whose prices are not in RMB
 CURRENCY = {"amazon": "USD", "ebay": "USD"}
 EXTRA_FIELDS = ("user_followers", "user_verified_reason", "platform_ad_flag", "comments_count", "collects", "repeat_buyer", "score",
-                "lang", "verified_purchase", "vine", "title")
+                "lang", "verified_purchase", "vine", "title", "relevance")
 # translations made on the server; kept on re-import while the original text is unchanged
 SERVER_EXTRA = ("content_zh", "append_zh")
 

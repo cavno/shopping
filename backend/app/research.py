@@ -319,6 +319,8 @@ def collect_task(r: Research) -> dict:
                     "en": {"brand": en.get("brand", ""), "model": en.get("model", ""), "aliases": en.get("aliases") or [],
                            "search": en.get("search", "")} if en.get("search") else None})
     return {"research_id": r.id, "topic": r.category, "topic_id": r.topic_id, "candidates": out,
+            # other names of the category, so the extension can tell broad-match search results apart
+            "category_names": [n for n in [((r.data or {}).get("definition") or {}).get("name")] if n and n != r.category],
             # only Amazon/eBay are left to collect (English names were added after the Chinese sites were done)
             "english_only": bool((r.data or {}).get("collect_english_only"))}
 

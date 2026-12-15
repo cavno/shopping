@@ -17,6 +17,7 @@
         <button id="taskStart" class="hidden">开始采集这些型号</button>
       </div>
       <label class="inline"><input type="checkbox" id="autoStart" /> 有新任务时自动开始（会自动打开采集窗口）</label>
+      <label class="inline" title="品牌+型号搜不到多少时，知乎、小红书等会改用宽泛匹配，返回别的产品。打开后，标题和摘要里既没有型号、也没有“品牌+品类”的结果不记录、不点开；一屏都不相关或连续多条不相关时提前换下一个关键词。"><input type="checkbox" id="filterBroad" checked /> 跳过社媒搜索里宽泛匹配出来的无关结果（更快）</label>
       <details>
         <summary>服务器设置</summary>
         <div class="row">网址 <input id="serverUrl" placeholder="https://cavno.org/projects/shopping" /></div>

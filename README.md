@@ -31,7 +31,7 @@ pnpm install && pnpm run dev   # http://localhost:3000，/api/* 自动代理到 
 
 ```bash
 cd backend && .venv/bin/pytest -q
-node --test extension/tests/parser.test.js
+node --test extension/tests/*.test.js
 cd web && pnpm run build
 ```
 

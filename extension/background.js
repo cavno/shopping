@@ -2,8 +2,9 @@
 // Runs a collection job the user starts from collect.html: opens pages one by
 // one in a dedicated window and tells driver.js what to do there. State lives
 // in chrome.storage.local so the job survives the service worker restarting.
-importScripts("sites.js", "intl.js");
+importScripts("sites.js", "relevance.js", "intl.js");
 const S = self.PurePickSites;
+const R = self.PurePickRelevance;
 const I = self.PurePickIntl;
 
 const rand = (a, b) => Math.round(a + Math.random() * (b - a));
@@ -57,6 +58,7 @@ async function advance() {
     } else {
       job.phase = "done";
       job.current = null;
+      await chrome.storage.local.set({ relCtx: null });
       await log(job, "采集完成。");
       if (job.task) await finishTask(job);
     }
@@ -65,6 +67,8 @@ async function advance() {
   step.status = "running";
   step.sent = false;
   job.current = step.id;
+  // bridge.js drops broad-match search results that don't fit this step (see relevance.js)
+  await chrome.storage.local.set({ relCtx: step.cmd.rel ? { ...step.cmd.rel, site: step.cmd.site, stepId: step.id } : null });
   await log(job, `打开：${step.label}`);
   await ensureTab(job, step.url);
   await setJob(job);
@@ -115,6 +119,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
     job.tabId = null;
     if (["discovering", "collecting"].includes(job.phase)) {
       job.phase = "stopped";
+      await chrome.storage.local.set({ relCtx: null });
       await log(job, "采集窗口被关闭，已停止。");
     } else await setJob(job);
   }
@@ -174,13 +179,14 @@ function buildCollectSteps(job, selected) {
     steps.push(...reviewSteps(c, c.title.slice(0, 30), job.settings.capPerList));
   }
   const socialKeywords = [...new Set([job.keyword, ...(job.settings.extraKeywords || [])].map((kw) => S.socialQuery(job.keyword, kw)))];
+  const rel = job.settings.filterBroad === false ? null : { category: job.keyword };
   for (const k of job.sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "social")) {
     for (const kw of socialKeywords) {
       steps.push({
         id: `social:${k}:${kw}`,
         label: `${S.SITES[k].name}搜索「${kw}」`,
         url: S.SITES[k].searchUrl(kw),
-        cmd: { cmd: "social", site: k, maxScrolls: job.settings.maxScrolls, openPosts: job.settings.openPosts },
+        cmd: { cmd: "social", site: k, maxScrolls: job.settings.maxScrolls, openPosts: job.settings.openPosts, rel },
         status: "pending",
       });
     }
@@ -282,21 +288,6 @@ async function checkTask() {
   }
 }
 
-const norm = (s) => String(s || "").toLowerCase().replace(/[^0-9a-z一-鿿]/g, "");
-
-// "云溪376" should match "海尔 云溪 洗烘套装 精华洗 376": every letter/digit run and
-// every Chinese run of the model name must appear in the title.
-function modelMatches(title, cand) {
-  const t = norm(title);
-  return [cand.model, ...(cand.aliases || [])].some((name) => {
-    const m = norm(name);
-    if (m.length < 3) return false;
-    if (t.includes(m)) return true;
-    const parts = m.match(/[0-9a-z]+|[\u4e00-\u9fff]+/g) || [];
-    return parts.length > 1 && parts.every((p) => t.includes(p));
-  });
-}
-
 function autoChoose(job) {
   const picked = [];
   const seen = new Set();
@@ -304,7 +295,7 @@ function autoChoose(job) {
     const cand = job.task.candidates[step.candidate];
     const site = step.cmd.site;
     let found = ((step.result && step.result.candidates) || []).filter((c) =>
-      S.isIntl(site) ? I.englishMatches(c.title, cand.en) : modelMatches(c.title, cand));
+      S.isIntl(site) ? I.englishMatches(c.title, cand.en) : R.modelMatches(c.title, [cand.model, ...(cand.aliases || [])]));
     // eBay: only catalog products ("N product ratings") have product reviews
     if (site === "ebay") found = found.filter((c) => Number(c.reviews) > 0);
     // prefer organic results over ads, then the listing with the most reviews; one listing per site per model
@@ -343,11 +334,18 @@ function buildTaskCollectSteps(job, picked) {
   const steps = picked.flatMap((c) => reviewSteps(c, c.model, job.settings.capPerList));
   for (const k of job.sites.filter((k) => S.SITES[k] && S.SITES[k].kind === "social")) {
     for (const c of job.task.candidates) {
+      const rel = job.settings.filterBroad === false ? null : {
+        category: job.task.topic,
+        categoryNames: job.task.category_names || [],
+        brand: c.brand,
+        model: c.model,
+        aliases: c.aliases || [],
+      };
       steps.push({
         id: `social:${k}:${c.search}`,
         label: `${S.SITES[k].name}搜索「${c.search}」`,
         url: S.SITES[k].searchUrl(c.search),
-        cmd: { cmd: "social", site: k, maxScrolls: job.settings.maxScrolls, openPosts: job.settings.openPosts },
+        cmd: { cmd: "social", site: k, maxScrolls: job.settings.maxScrolls, openPosts: job.settings.openPosts, rel },
         status: "pending",
       });
     }
@@ -360,12 +358,13 @@ async function startTask(task, sites) {
   let use = sites || Object.keys(S.SITES);
   // the Chinese sites were collected before the English names existed: only Amazon/eBay are left
   if (task.english_only) use = use.filter((k) => S.isIntl(k));
+  const { filterBroad } = await chrome.storage.local.get("filterBroad");
   const job = {
     id: Date.now(),
     keyword: task.topic,
     task,
     sites: use,
-    settings: { capPerList: 120, maxScrolls: 4, openPosts: 0, extraKeywords: [] },
+    settings: { capPerList: 120, maxScrolls: 4, openPosts: 3, extraKeywords: [], filterBroad: filterBroad !== false },
     phase: "discovering",
     steps: [],
     candidates: [],
@@ -481,6 +480,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (job) {
           job.phase = "stopped";
           if (job.tabId) chrome.tabs.sendMessage(job.tabId, { type: "PP_CMD", cmd: "stop" }).catch(() => {});
+          await chrome.storage.local.set({ relCtx: null });
           await log(job, "已手动停止。");
         }
         sendResponse({ ok: true });
@@ -518,13 +518,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           for (const c of msg.result.candidates) if (!have.has(c.url)) job.candidates.push(c);
         }
         const r = msg.result || {};
-        const summary = r.error
+        let summary = r.error
           ? `出错：${r.error}`
           : r.note
           ? `新增 ${r.added || 0} 条（${r.note}）`
           : r.candidates
           ? `找到 ${r.candidates.length} 个商品`
           : `新增 ${r.added || 0} 条`;
+        if (r.dropped) summary += `，忽略 ${r.dropped} 条无关结果（平台宽泛匹配）`;
+        if (r.early_stop) summary += `；${r.early_stop}，提前结束这个关键词`;
         await log(job, `完成：${step.label}，${summary}`);
         if (job.phase !== "discovering" && job.phase !== "collecting") return;
         setTimeout(advance, rand(S.PACE.betweenPagesMin, S.PACE.betweenPagesMax));
