@@ -51,6 +51,10 @@
 
     <section class="card">
       <div class="row"><b id="phase">未开始</b><span id="statusText" class="muted"></span></div>
+      <div id="resumeBox" class="blocked hidden">
+        <span id="resumeText"></span>
+        <button id="resume">继续采集</button>
+      </div>
       <div id="blocked" class="blocked hidden">遇到验证码或登录页，已暂停。请切到采集窗口完成验证或登录，完成后会自动继续。</div>
       <div id="steps"></div>
       <button id="stop" class="danger">停止</button>
