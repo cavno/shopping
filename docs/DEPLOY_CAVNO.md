@@ -43,9 +43,9 @@ chmod +x /home/rr/deploy-cavno-shopping.sh
 
 脚本会自动拉取最新 GitHub 提交、完整无损覆盖 `/srv/cavno/shopping/src`、保留既有 `.env` 与 SQLite 数据库、重建容器并验证全部公网接口返回 `200 OK`。
 
-## 四、Chrome 扩展直连线上工作台
+## 四、浏览器扩展直连线上工作台
 
-1. 在 Chrome `chrome://extensions/` 加载仓库中的 `extension/` 目录。
+1. 在 Chrome `chrome://extensions/` 加载仓库中的 `extension/` 目录；Firefox 见 [FIREFOX.md](FIREFOX.md)。
 2. 点击扩展图标，点击右上角 `cavno.org` 按钮（填入 `https://cavno.org/projects/shopping`），并在下方输入 VPS `/srv/cavno/shopping/.env` 中的 `PUREPICK_ACCESS_TOKEN`。
 3. 浏览京东 / 淘宝 / 天猫 / 拼多多 / 小红书 / 知乎时即可一键采集追评与同款 SKU 直入线上工作台！
 

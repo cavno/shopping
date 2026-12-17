@@ -9,7 +9,7 @@ const vm = require("node:vm");
 
 const DIR = path.join(__dirname, "..");
 
-function makeWorld({ fetchImpl } = {}) {
+function makeWorld({ fetchImpl, backgroundScripts } = {}) {
   const store = {};
   const listeners = {};
   const on = (name) => ({ addListener: (fn) => (listeners[name] = listeners[name] || []).push(fn) });
@@ -106,9 +106,14 @@ function makeWorld({ fetchImpl } = {}) {
     },
   };
   ctx.self = ctx;
-  ctx.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx);
   vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(path.join(DIR, "background.js"), "utf8"), ctx);
+  if (backgroundScripts) {
+    // Firefox event page: no importScripts, the manifest lists every file in order
+    for (const f of backgroundScripts) vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx);
+  } else {
+    ctx.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(DIR, f), "utf8"), ctx);
+    vm.runInContext(fs.readFileSync(path.join(DIR, "background.js"), "utf8"), ctx);
+  }
 
   const settle = () => new Promise((r) => setImmediate(r)).then(() => new Promise((r) => setImmediate(r)));
   const world = {
@@ -330,4 +335,23 @@ test("a topic deleted on the website is not resumed", async () => {
   assert.strictEqual(w.job.deleted, true);
   assert.strictEqual(w.ctx.canResume(w.job), false);
   assert.strictEqual(w.store["item:zhihu:1"], undefined);
+});
+
+test("Firefox build: background runs as an event page from manifest scripts", async () => {
+  const { firefoxManifest, GECKO_ID } = await import("../../scripts/build-extension.mjs");
+  const chromeManifest = JSON.parse(fs.readFileSync(path.join(DIR, "manifest.json"), "utf8"));
+  const m = firefoxManifest(chromeManifest);
+  assert.strictEqual(m.background.service_worker, undefined);
+  assert.deepStrictEqual(m.background.scripts, ["sites.js", "relevance.js", "intl.js", "background.js"]);
+  assert.strictEqual(m.browser_specific_settings.gecko.id, GECKO_ID);
+  assert.strictEqual(m.version, chromeManifest.version);
+  for (const f of m.background.scripts) assert.ok(fs.existsSync(path.join(DIR, f)), f);
+
+  const w = await startedTask({ backgroundScripts: m.background.scripts });
+  assert.deepStrictEqual(statuses(w), ["running", "pending"]);
+  await w.closeWindow();
+  assert.strictEqual(w.job.phase, "stopped");
+  const r = await w.send({ type: "PP_JOB_RESUME" });
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(statuses(w), ["running", "pending"]);
 });

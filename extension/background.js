@@ -1,4 +1,4 @@
-// PurePick collector (service worker).
+// PurePick collector (Chrome service worker / Firefox event page).
 // Runs a collection job the user starts from collect.html: opens pages one by
 // one in a dedicated window and tells driver.js what to do there. State lives
 // in chrome.storage.local so the job survives the service worker restarting.
@@ -9,7 +9,10 @@
 // "stopped" with resumePhase set, and "继续采集" picks it up at the first step
 // that did not finish. A watchdog alarm reloads a page that went quiet and
 // restarts the pacing timer if the service worker was killed while waiting.
-importScripts("sites.js", "relevance.js", "intl.js");
+// Chrome runs this file as a service worker and loads the helpers here. Firefox
+// has no extension service workers: its manifest lists the helpers before this
+// file under background.scripts (see scripts/build-extension.mjs).
+if (typeof importScripts === "function") importScripts("sites.js", "relevance.js", "intl.js");
 const S = self.PurePickSites;
 const R = self.PurePickRelevance;
 const I = self.PurePickIntl;
