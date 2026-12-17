@@ -36,7 +36,7 @@ app = FastAPI(title=settings.app_name, version="0.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_origin_regex=r"^(chrome-extension://.*|http://localhost:\d+|http://127\.0\.0\.1:\d+|https://([a-z0-9-]+\.)?cavno\.org)$",
+    allow_origin_regex=r"^(chrome-extension://.*|moz-extension://.*|http://localhost:\d+|http://127\.0\.0\.1:\d+|https://([a-z0-9-]+\.)?cavno\.org)$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

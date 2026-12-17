@@ -213,7 +213,7 @@ export function ResearchView({ id }: { id: number }) {
           <h2>候选型号</h2>
           {sel.summary && <p>{sel.summary}</p>}
           {r.collect_status === "pending" && (
-            <p className="status running">下一步：打开装了 PurePick 插件的 Chrome，插件会自动领取这些型号，去京东、天猫、社交媒体{sel.candidates.some((c) => c.en?.search) ? "，以及 Amazon、eBay（英文评论会自动翻译成中文）" : ""}采集评论（遇到验证码或登录会提醒你）。</p>
+            <p className="status running">下一步：打开装了 PurePick 插件的 Chrome 或 Firefox，插件会自动领取这些型号，去京东、天猫、社交媒体{sel.candidates.some((c) => c.en?.search) ? "，以及 Amazon、eBay（英文评论会自动翻译成中文）" : ""}采集评论（遇到验证码或登录会提醒你）。</p>
           )}
           {r.collect_status === "collecting" && <p className="status running">插件正在采集：{r.collect_detail}</p>}
           {r.collect_status === "done" && !conclusion && <p className="status running">评论已采集（{r.collect_detail}），正在去噪分析。</p>}

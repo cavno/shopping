@@ -124,7 +124,13 @@
 
   window.addEventListener("message", async (e) => {
     if (e.source !== window || !e.data || e.data.source !== MSG) return;
-    const { kind, url, payload } = e.data;
+    // Firefox hands content scripts page objects through a security wrapper;
+    // copy them so storage and the parser get plain objects in both browsers.
+    let data = e.data;
+    try {
+      data = structuredClone(data);
+    } catch (_) {}
+    const { kind, url, payload } = data;
     if (kind === "url") {
       rememberUrl(url);
       return;
