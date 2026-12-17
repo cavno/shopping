@@ -51,6 +51,31 @@ function render(job) {
   $("log").innerHTML = (job.log || []).slice(-30).reverse()
     .map((l) => `<li><span class="muted">${l.at.slice(11, 19)}</span> ${esc(l.text)}</li>`).join("");
   if (job.phase === "choosing") renderCandidates(job);
+  renderStop(job);
+}
+
+// The stop button only means something while a job runs; show what a click did.
+const RUNNING = ["discovering", "collecting", "choosing"];
+let stopping = null; // id of the job a stop was asked for, until the background confirms it
+function renderStop(job) {
+  const btn = $("stop");
+  const msg = $("stopMsg");
+  const running = Boolean(job) && RUNNING.includes(job.phase);
+  if (running && stopping === job.id) {
+    btn.disabled = true;
+    btn.textContent = "正在停止…";
+    msg.textContent = "已收到停止指令，正在保存进度…";
+    return;
+  }
+  if (!running) stopping = null;
+  btn.textContent = "停止";
+  btn.disabled = !running;
+  btn.classList.toggle("hidden", !running && !(job && job.phase === "stopped"));
+  if (running) msg.textContent = "";
+  else if (job && job.phase === "stopped") {
+    msg.textContent = job.stopReason === "manual" ? "✓ 已停止。进度已保存。" : "采集已停止。";
+  } else if (job && job.phase === "done") msg.textContent = "采集已完成，没有需要停止的任务。";
+  else msg.textContent = "";
 }
 
 function renderCandidates(job) {
@@ -107,7 +132,26 @@ $("collect").addEventListener("click", async () => {
   await chrome.runtime.sendMessage({ type: "PP_JOB_COLLECT", selected });
 });
 
-$("stop").addEventListener("click", () => chrome.runtime.sendMessage({ type: "PP_JOB_STOP" }));
+$("stop").addEventListener("click", async () => {
+  const { job } = await chrome.storage.local.get("job");
+  if (!job || !RUNNING.includes(job.phase)) {
+    renderStop(job);
+    $("stopMsg").textContent = "当前没有正在进行的采集。";
+    return;
+  }
+  stopping = job.id;
+  renderStop(job); // immediate feedback; the background may be finishing a page first
+  let r;
+  try {
+    r = await chrome.runtime.sendMessage({ type: "PP_JOB_STOP" });
+  } catch (e) {
+    r = { ok: false, error: String(e && e.message || e) };
+  }
+  const { job: now } = await chrome.storage.local.get("job");
+  if (!r || !r.ok) stopping = null;
+  render(now);
+  if (r && !r.ok) $("stopMsg").textContent = r.error || "停止失败，请再点一次。";
+});
 
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.job) render(changes.job.newValue);
