@@ -47,8 +47,8 @@
   }
 
   // Find a clickable element whose own visible text matches one of the patterns.
-  function findByText(patterns, { exclude } = {}) {
-    const nodes = document.querySelectorAll("a, button, span, div, li, p, [role='tab'], [role='button']");
+  function findByText(patterns, { exclude, root } = {}) {
+    const nodes = (root || document).querySelectorAll("a, button, span, div, li, p, [role='tab'], [role='button']");
     for (const re of patterns) {
       for (const el of nodes) {
         if (exclude && exclude.has(el)) continue;
@@ -74,20 +74,34 @@
     await sleep(rand(S.PACE.clickMin, S.PACE.clickMax));
   }
 
-  // The element that scrolls the review list: a drawer/modal if one is open, else the window.
+  // Is this element inside a drawer/modal/popup (the review list on new Tmall/JD pages)?
+  const OVERLAY_CLASS = /drawer|modal|dialog|popup|popover|sheet|layer|mask/i;
+  function inOverlay(el) {
+    for (let n = el; n && n !== document.body && n.nodeType === 1; n = n.parentElement) {
+      const role = n.getAttribute("role");
+      if (role === "dialog" || n.getAttribute("aria-modal") === "true") return true;
+      if (typeof n.className === "string" && OVERLAY_CLASS.test(n.className)) return true;
+      if (getComputedStyle(n).position === "fixed") return true;
+    }
+    return false;
+  }
+
+  // The element that scrolls the review list: a drawer/modal if one is open, else the
+  // biggest scrollable box, else the window. A drawer wins even when a page-wide wrapper
+  // is bigger: scrolling the wrapper never loads more reviews into the drawer.
   function scrollTarget() {
     let best = null;
-    let bestArea = 0;
+    let bestScore = 0;
     for (const el of document.querySelectorAll("div, section, ul, aside")) {
       if (el.scrollHeight <= el.clientHeight + 80 || el.clientHeight < 200) continue;
       const oy = getComputedStyle(el).overflowY;
       if (oy !== "auto" && oy !== "scroll") continue;
       if (!visible(el)) continue;
       const r = el.getBoundingClientRect();
-      const area = r.width * r.height;
-      if (area > bestArea) {
+      const score = r.width * r.height * (inOverlay(el) ? 100 : 1);
+      if (score > bestScore) {
         best = el;
-        bestArea = area;
+        bestScore = score;
       }
     }
     return best;
@@ -103,21 +117,41 @@
     if (Math.random() < 0.15) await sleep(rand(3000, 7000));
   }
 
+  // Jump to the end of the list: infinite lists load the next page only near the bottom,
+  // which a partial scroll may not reach on a long page.
+  async function scrollToEnd() {
+    const t = scrollTarget();
+    if (t) t.scrollTo({ top: t.scrollHeight, behavior: "smooth" });
+    else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+    await sleep(rand(S.PACE.scrollMin, S.PACE.scrollMax) + 1500);
+  }
+
   // Scroll / page through a list until nothing new arrives or the cap is hit.
-  async function drainList(label, cfg, cap) {
+  // Returns how many were recorded and why it stopped (shown in the run log).
+  async function drainList(label, cfg, cap, { patience = 4 } = {}) {
     const start = added();
     let idle = 0;
-    while (!stopped && idle < 4 && added() - start < cap) {
+    let reason = "";
+    for (;;) {
+      if (stopped) { reason = "已停止"; break; }
+      if (added() - start >= cap) { reason = `到达上限 ${cap}`; break; }
+      if (idle >= patience) { reason = `连续 ${idle} 次滚动没有新内容`; break; }
       await waitIfBlocked();
       const before = added();
-      await scrollOnce();
-      const next = cfg.nextPage && findByText(cfg.nextPage);
+      // after a quiet scroll, go straight to the bottom to trigger the next page
+      if (idle >= 1) await scrollToEnd();
+      else await scrollOnce();
+      // "下一页/查看更多" only inside the open review drawer, so we don't click unrelated
+      // "查看更多" links (specs, shop) elsewhere on the product page
+      const t = scrollTarget();
+      const root = t && inOverlay(t) ? t : document;
+      const next = cfg.nextPage && findByText(cfg.nextPage, { root });
       if (next) await click(next);
       if (added() > before) idle = 0;
       else idle++;
       progress(`${label}：已记录 ${added() - start} 条`);
     }
-    return added() - start;
+    return { n: added() - start, reason };
   }
 
   // ---- commands ----
@@ -222,18 +256,27 @@
     for (let i = 0; i < 3 && !findByText(cfg.openReviews); i++) await scrollOnce();
     const open = findByText(cfg.openReviews);
     if (open) await click(open);
-    await drainList("全部评价", cfg, capPerList);
+    else progress("没找到「全部评价」入口，只能记录页面上直接显示的几条");
+    const lists = [];
+    const all = await drainList("全部评价", cfg, capPerList, { patience: 6 });
+    lists.push({ label: "全部评价", ...all });
     const used = new Set();
     for (const re of cfg.reviewFilters) {
       if (stopped) break;
       const f = findByText([re], { exclude: used });
       if (!f) continue;
       used.add(f);
-      progress(`切换到「${f.innerText.trim().slice(0, 10)}」`);
+      const label = f.innerText.trim().slice(0, 10);
+      progress(`切换到「${label}」`);
       await click(f);
-      await drainList(f.innerText.trim().slice(0, 10), cfg, Math.round(capPerList / 2));
+      const r = await drainList(label, cfg, Math.round(capPerList / 2), { patience: 6 });
+      lists.push({ label, ...r });
     }
-    return { added: added() - stepStart };
+    const total = added() - stepStart;
+    // say why each list ended, so a short list can be told apart from a page that stopped loading
+    const parts = lists.map((l) => `${l.label} ${l.n} 条（${l.reason}）`);
+    if (!open) parts.unshift("未找到全部评价入口");
+    return { added: total, note: parts.join("；"), lists };
   }
 
   // ---- relevance (see relevance.js) ----
