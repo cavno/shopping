@@ -118,7 +118,7 @@ export function Home() {
                   {COLLECT[r.collect_status] ? ` · ${COLLECT[r.collect_status]}` : ""}
                 </span>
                 <span className="muted small list-date">{r.created_at.slice(5, 10)}</span>
-                <DeleteTopicButton researchId={r.id} name={r.category} onDeleted={load} className="link danger row-del" />
+                <DeleteTopicButton researchId={r.id} name={r.category} onDeleted={load} className="link muted row-del" />
               </Link>
             ))}
           </div>
@@ -134,7 +134,7 @@ export function Home() {
                 <span className="list-name">{t.name}</span>
                 <span className="muted small">{t.products} 个商品 · 真实有用 {t.useful} 条 · 噪音 {t.noise} 条</span>
                 <span className="list-date" />
-                <DeleteTopicButton topicId={t.id} name={t.name} onDeleted={load} className="link danger row-del" />
+                <DeleteTopicButton topicId={t.id} name={t.name} onDeleted={load} className="link muted row-del" />
               </Link>
             ))}
           </div>

@@ -240,6 +240,7 @@ async function _resume(why) {
   }
   job.phase = job.resumePhase;
   job.stopReason = null;
+  job.status_text = "";
   job.blocked = false;
   job.resumes = (job.resumes || 0) + 1;
   touch(job);
@@ -798,11 +799,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (job && (ACTIVE.includes(job.phase) || job.phase === "choosing")) {
             if (job.tabId) chrome.tabs.sendMessage(job.tabId, { type: "PP_CMD", cmd: "stop" }).catch(() => {});
             stopJob(job, "manual");
+            job.status_text = "已手动停止";
             const { done, total } = stepCounts(job);
             await log(job, `已手动停止。进度已保存（${done}/${total} 步），随时可以点「继续采集」。`);
             await setBadge(job);
+            sendResponse({ ok: true, stopped: true });
+            return;
           }
-          sendResponse({ ok: true });
+          sendResponse({ ok: false, error: job && job.phase === "done" ? "采集已经完成，没有需要停止的任务。" : "当前没有正在进行的采集。" });
           return;
         }
         case "PP_PROGRESS":

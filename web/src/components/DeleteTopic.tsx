@@ -8,7 +8,7 @@ type Preview = { names: string[]; research: number; topics: number; items: numbe
 
 /** Delete a topic: either an AI 严选 run (researchId) or a manually collected topic (topicId).
  *  The dialog shows exactly what will be removed and is the second confirmation. */
-export function DeleteTopicButton({ researchId, topicId, name, onDeleted, className = "link danger", label = "删除" }: {
+export function DeleteTopicButton({ researchId, topicId, name, onDeleted, className = "link muted", label = "删除" }: {
   researchId?: number; topicId?: number; name: string; onDeleted: () => void; className?: string; label?: string;
 }) {
   const [open, setOpen] = useState(false);
